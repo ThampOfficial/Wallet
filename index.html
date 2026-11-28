@@ -644,7 +644,7 @@
     };
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
-    const APP_BUILD = 'b12';
+    const APP_BUILD = 'b13';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -2602,43 +2602,61 @@
         document.getElementById(S.tog).textContent = on ? '↩ Use a single category' : '✂ Split into multiple categories';
         document.getElementById(S.rows).innerHTML = '';
         if (on) {
-            if (parts && parts.length) parts.forEach(x => addSplitRow(x.cat, x.amt, k));
+            if (parts && parts.length) parts.forEach(x => addSplitRow(x.cat, x.amt, k));   // saved amounts stay as they are (manual)
             else {
                 const total = parseFloat(document.getElementById(S.amt).value);
-                addSplitRow(document.getElementById(S.cat).value, isNaN(total) ? '' : total, k);
-                addSplitRow('Exclude ► Other', '', k);
+                addSplitRow(document.getElementById(S.cat).value, '', k, true);
+                addSplitRow('Exclude ► Other', '', k, true);   // two empty "auto" rows: the total is shared equally
+                splitRedistribute(k);
             }
         }
         updateSplitSummary(k);
     }
-    function addSplitRow(cat, amt, k) {
+    function addSplitRow(cat, amt, k, auto) {
         k = k || 'tx'; const S = SPLIT[k];
         const rows = document.getElementById(S.rows);
-        if (amt === undefined) { const r = splitRemaining(k); amt = r > 0.004 ? r : ''; }
+        if (amt === undefined) { amt = ''; auto = true; }
         const d = document.createElement('div');
         d.className = 'split-row';
-        d.innerHTML = `<select class="split-cat">${catOptionsHtml()}</select><input type="number" class="split-amt" step="0.01" placeholder="0.00" oninput="splitAutoFill('${k}', this)"><button type="button" class="split-x" onclick="this.parentNode.remove(); updateSplitSummary('${k}')">×</button>`;
+        d.innerHTML = `<select class="split-cat">${catOptionsHtml()}</select><input type="number" class="split-amt" step="0.01" placeholder="0.00" oninput="splitAutoFill('${k}', this)"><button type="button" class="split-x" onclick="this.parentNode.remove(); splitRedistribute('${k}')">×</button>`;
         rows.appendChild(d);
+        if (!auto && amt !== '') d.dataset.manual = '1';
         if (cat) {
             const sel = d.querySelector('select');
             sel.value = cat;
             if (sel.value !== cat) { sel.insertAdjacentHTML('beforeend', `<option value="${esc(cat)}">${esc(cat)}</option>`); sel.value = cat; }   // e.g. Exclude ► Other when it is not in the category list yet
         }
         d.querySelector('input').value = amt === '' ? '' : Math.round(amt * 100) / 100;
+        if (auto) splitRedistribute(k);   // a new row takes an equal share
         updateSplitSummary(k);
     }
-    // typing an amount in one row fills the remainder into another row (the last other row) automatically
-    function splitAutoFill(k, el) {
-        const S = SPLIT[k], inputs = [...document.querySelectorAll('#' + S.rows + ' .split-amt')];
+    // rows the user has typed in are fixed ("manual"); the other rows share what is left equally
+    function splitRedistribute(k) {
+        const S = SPLIT[k], rows = [...document.querySelectorAll('#' + S.rows + ' .split-row')];
         const total = parseFloat(document.getElementById(S.amt).value);
-        if (inputs.length >= 2 && !isNaN(total)) {
-            const others = inputs.filter(i => i !== el), target = others[others.length - 1];
-            let used = 0; inputs.forEach(i => { if (i !== target) used += parseFloat(i.value) || 0; });
-            const rest = Math.round((total - used) * 100) / 100;
-            target.value = rest > 0 ? rest : '';
-        }
+        if (rows.length < 2 || isNaN(total)) { updateSplitSummary(k); return; }
+        let autos = rows.filter(r => !r.dataset.manual);
+        if (!autos.length) { const last = rows[rows.length - 1]; delete last.dataset.manual; autos = [last]; }
+        let fixed = 0; rows.forEach(r => { if (r.dataset.manual) fixed += parseFloat(r.querySelector('.split-amt').value) || 0; });
+        const rest = Math.round((total - fixed) * 100) / 100, n = autos.length;
+        const base = Math.floor(rest / n * 100 + 1e-9) / 100;
+        autos.forEach((r, idx) => {
+            const v = idx === n - 1 ? Math.round((rest - base * (n - 1)) * 100) / 100 : base;
+            r.querySelector('.split-amt').value = rest > 0 && v > 0 ? v : '';
+        });
         updateSplitSummary(k);
     }
+    // typing in a row fixes that row; the others re-share the rest
+    function splitAutoFill(k, el) {
+        const row = el.closest('.split-row');
+        if (el.value === '') delete row.dataset.manual; else row.dataset.manual = '1';
+        const rows = [...document.querySelectorAll('#' + SPLIT[k].rows + ' .split-row')];
+        if (!rows.some(r => r !== row && !r.dataset.manual)) {   // everyone fixed: free the last other row to absorb the change
+            const others = rows.filter(r => r !== row); if (others.length) delete others[others.length - 1].dataset.manual;
+        }
+        splitRedistribute(k);
+    }
+    ['tx', 'sched'].forEach(k => { const el = document.getElementById(SPLIT[k].amt); if (el) el.addEventListener('input', () => { if (SPLIT[k].on) splitRedistribute(k); }); });
     function splitRemaining(k) {
         const S = SPLIT[k || 'tx'];
         const total = parseFloat(document.getElementById(S.amt).value) || 0;
