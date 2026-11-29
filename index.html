@@ -669,7 +669,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b20';
+    const APP_BUILD = 'b21';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -1027,6 +1027,11 @@
             });
             html += `</div>`;
         });
+        if (intView === 'gold') {
+            const rows = [];
+            M.items.filter(x => x.k !== 'gold').forEach(it => { const h = getHold(it.a); if (!h) return; const c = getHoldCcy(it.a); h.filter(x => /gold|ทอง/i.test(x[0])).forEach(x => rows.push({ from: it.a, n: x[0], q: x[1], p: x[2], c, thb: convertCurrency(x[1] * x[2], c, 'THB') })); });
+            if (rows.length) html += `<div class="card"><div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;"><b>ทองที่ถือผ่านที่อื่น</b><span style="color:var(--text-muted);">${intFmt(rows.reduce((t, x) => t + x.thb, 0))} THB</span></div>${rows.map(x => `<div class="int-row"><span>${esc(x.n)}<span class="sub">ใน ${esc(x.from)} · ${x.q.toLocaleString(undefined, { maximumFractionDigits: 4 })} × ${x.p}</span></span><span>${intFmt(x.thb)} THB</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:6px;">นับรวมอยู่ในยอดของบัญชีนั้นแล้ว (เช่น Dime) จึงไม่บวกซ้ำในยอดรวมของ Wallet</p></div>`;
+        }
         if (intView === 'dep') {
             const bal = intBalances(), d = intData(), skip = /credit|trade|lend|obsolet|cash|foreign|loan/i;
             const un = Object.keys(bal).filter(a => !getInterest().some(x => x.a === a) && !d.del.includes(a)).map(a => ({ a, g: accMainOf(a) || '', thb: Object.keys(bal[a]).reduce((t, c) => t + convertCurrency(bal[a][c], c, 'THB'), 0) })).filter(x => x.thb > 0 && !skip.test(x.g)).sort((x, y) => y.thb - x.thb);
