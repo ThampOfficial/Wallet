@@ -670,7 +670,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b22';
+    const APP_BUILD = 'b23';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -799,8 +799,14 @@
     // ---- owner of each account: 'me' (default) or 'p' (partner). Sub-account setting wins, otherwise the group's. ----
     function ownersMap() { try { return JSON.parse(localStorage.getItem('wallet_owners') || '{}') || {}; } catch (e) { return {}; } }
     function ownerOf(acc) { const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || 'me'; }
+    // share of this account that belongs to `who` ('me' | 'p'); 'x:60' = shared, 60% mine and 40% partner's
+    function ownerShare(acc, who) {
+        const v = ownerOf(acc), m = /^x:(\d+(?:\.\d+)?)$/.exec(v), me = m ? Math.min(100, +m[1]) / 100 : (v === 'p' ? 0 : 1);
+        return who === 'me' ? me : 1 - me;
+    }
+    const viewShare = acc => ownerView === 'all' ? 1 : ownerShare(acc, ownerView);
     let ownerView = localStorage.getItem('wallet_owner_view') || 'all';
-    const ownerOk = acc => ownerView === 'all' || ownerOf(acc) === ownerView;
+    const ownerOk = acc => ownerView === 'all' || ownerShare(acc, ownerView) > 0;
     function ownerBarHtml() {
         return `<div style="display:flex; gap:6px; margin-bottom:10px;">${[['all', 'ทั้งครอบครัว'], ['me', 'เรา'], ['p', 'แฟน']].map(([v, l]) => `<button class="btn" style="flex:1; padding:6px; font-size:13px; ${ownerView === v ? '' : 'background:var(--text-muted);'}" onclick="setOwnerView('${v}')">${l}</button>`).join('')}</div>`;
     }
@@ -812,9 +818,20 @@
         renderAccountsList(); renderInterest();
         if (document.getElementById('account-manager-modal').classList.contains('active')) renderAccountManagerList();
     }
+    function ownerChange(key, sel) {
+        let v = sel.value;
+        if (v === 'x') {
+            const cur = /^x:(\d+(?:\.\d+)?)$/.exec(ownersMap()[key] || '');
+            const a = prompt('ส่วนของเรากี่ % ? (ที่เหลือเป็นของแฟน) เช่น 50 หรือ 60', cur ? cur[1] : '50');
+            const n = parseFloat(a);
+            if (a === null || isNaN(n) || n <= 0 || n >= 100) { renderAccountManagerList(); return; }
+            v = 'x:' + n;
+        }
+        setOwner(key, v);
+    }
     function ownerSel(key, withInherit) {
-        const v = ownersMap()[key] || '';
-        return `<select onchange="setOwner(${jsArg(key)}, this.value)" style="font-size:11px; padding:2px 4px; width:auto;">${withInherit ? `<option value="" ${v === '' ? 'selected' : ''}>เจ้าของ: ตามกลุ่ม</option>` : ''}<option value="me" ${v === 'me' || (!withInherit && v === '') ? 'selected' : ''}>เจ้าของ: เรา</option><option value="p" ${v === 'p' ? 'selected' : ''}>เจ้าของ: แฟน</option></select>`;
+        const v = ownersMap()[key] || '', x = /^x:(\d+(?:\.\d+)?)$/.exec(v);
+        return `<select onchange="ownerChange(${jsArg(key)}, this)" style="font-size:11px; padding:2px 4px; width:auto;">${withInherit ? `<option value="" ${v === '' ? 'selected' : ''}>เจ้าของ: ตามกลุ่ม</option>` : ''}<option value="me" ${v === 'me' || (!withInherit && v === '') ? 'selected' : ''}>เจ้าของ: เรา</option><option value="p" ${v === 'p' ? 'selected' : ''}>เจ้าของ: แฟน</option><option value="x" ${x ? 'selected' : ''}>${x ? 'ร่วมกัน: เรา ' + x[1] + '% / แฟน ' + (100 - x[1]) + '%' : 'ร่วมกัน (แบ่ง %)'}</option></select>`;
     }
     function accFlag(key, field) { return !(accountFlags[key] && accountFlags[key][field] === false); }
     function setAccFlag(key, field, on) {
@@ -921,7 +938,8 @@
         transactions.forEach(t => {
             const v = parseFloat(t.amount) || 0; if (!v) return;
             const a = cleanGarbageText(String(t.account || '').trim()), c = cleanGarbageText(String(t.currency || defaultCurrency).trim());
-            (bal[a] = bal[a] || {})[c] = (bal[a][c] || 0) + v;
+            if (!ownerOk(a)) return;
+            (bal[a] = bal[a] || {})[c] = (bal[a][c] || 0) + v * viewShare(a);
         });
         return bal;
     }
@@ -1181,6 +1199,7 @@
     }
     function accBadges(sub) {
         let b = '';
+        const ow = ownerOf(sub); if (/^x:/.test(ow)) b += ` <small class="acc-badge" title="Shared account">${ownerView === 'all' ? 'ร่วม ' + ow.slice(2) + '/' + (100 - ow.slice(2)) : 'ส่วนของ' + (ownerView === 'p' ? 'แฟน' : 'เรา') + ' ' + Math.round(viewShare(sub) * 100) + '%'}</small>`;
         if (!accFlag('S:' + sub, 'grp')) b += ` <small class="acc-badge" title="Not added to its main account total">not in group</small>`;
         if (!accFlag('S:' + sub, 'tot')) b += ` <small class="acc-badge" title="Not counted in total assets">not in total</small>`;
         return b;
@@ -1473,7 +1492,8 @@
         const accountsList = document.getElementById('accounts-list');
         const balanceGrid = document.getElementById('total-balance-grid');
 
-        let rawAccs = {};
+        let rawAccs = {}, rawFull = {};
+        const cur0 = t => (t.currency && String(t.currency).trim() !== "") ? cleanGarbageText(String(t.currency).trim()) : defaultCurrency;
         let currencyTotals = {};
         let netWorthTHB = 0;
 
@@ -1483,6 +1503,9 @@
 
             let acc = (t.account && String(t.account).trim() !== "") ? cleanGarbageText(String(t.account).trim()) : 'General';
             if (!ownerOk(acc)) return;
+            if (!rawFull[acc]) rawFull[acc] = {};
+            rawFull[acc][cur0(t)] = (rawFull[acc][cur0(t)] || 0) + amtVal;
+            amtVal *= viewShare(acc);
             let cur = (t.currency && String(t.currency).trim() !== "") ? cleanGarbageText(String(t.currency).trim()) : defaultCurrency;
 
             if (!rawAccs[acc]) rawAccs[acc] = {};
@@ -1574,7 +1597,7 @@
                         <button class="ic-btn btn-inc" title="Income" onclick="openTxModal('Income', ${jsArg(sub)}, ${jsArg(primaryCur)})">+</button>
                         <button class="ic-btn btn-exp" title="Expense" onclick="openTxModal('Expense', ${jsArg(sub)}, ${jsArg(primaryCur)})">&minus;</button>
                         <button class="ic-btn btn-trf" title="Transfer" onclick="openTxModal('Transfer', ${jsArg(sub)}, ${jsArg(primaryCur)})">⇄</button>
-                        <button class="ic-btn btn-adj" title="Adjust balance" onclick="openAdjustBalanceModal(${jsArg(sub)}, ${jsArg(primaryCur)}, ${primaryAmt})">⚙</button>
+                        <button class="ic-btn btn-adj" title="Adjust balance" onclick="openAdjustBalanceModal(${jsArg(sub)}, ${jsArg(primaryCur)}, ${(rawFull[sub] || {})[primaryCur] ?? primaryAmt})">⚙</button>
                     </div>
                 </div>`;
             });
@@ -1641,7 +1664,7 @@
                         <button class="ic-btn btn-inc" title="Income" onclick="openTxModal('Income', ${jsArg(sub)}, ${jsArg(primaryCur)})">+</button>
                         <button class="ic-btn btn-exp" title="Expense" onclick="openTxModal('Expense', ${jsArg(sub)}, ${jsArg(primaryCur)})">&minus;</button>
                         <button class="ic-btn btn-trf" title="Transfer" onclick="openTxModal('Transfer', ${jsArg(sub)}, ${jsArg(primaryCur)})">⇄</button>
-                        <button class="ic-btn btn-adj" title="Adjust balance" onclick="openAdjustBalanceModal(${jsArg(sub)}, ${jsArg(primaryCur)}, ${primaryAmt})">⚙</button>
+                        <button class="ic-btn btn-adj" title="Adjust balance" onclick="openAdjustBalanceModal(${jsArg(sub)}, ${jsArg(primaryCur)}, ${(rawFull[sub] || {})[primaryCur] ?? primaryAmt})">⚙</button>
                     </div>
                     <select class="grp-sel" onchange="assignAccountToGroup(${jsArg(sub)}, this)" style="width:100%; margin-top:6px; padding:6px; font-size:12px; border:1px solid var(--border); border-radius:8px; background:var(--card-bg); color:var(--text-muted);">${grpOpts}</select>
                     <label style="width:100%; font-size:12px; color:var(--text-muted); margin-top:6px; display:flex; align-items:center; gap:6px;"><input type="checkbox" ${accFlag('S:' + sub, 'tot') ? 'checked' : ''} onchange="setAccFlag(${jsArg('S:' + sub)}, 'tot', this.checked)"> Show in total assets</label>
