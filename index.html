@@ -669,7 +669,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b19';
+    const APP_BUILD = 'b20';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -991,7 +991,7 @@
         if (ct) rows.push([`ถ้าเกษียณ ${RET.target} ปี`, ct.gap <= 0 ? 'พอ (มี ' + intFmt(ct.Wr) + ' ≥ ต้องมี ' + intFmt(ct.need) + ')' : 'ขาดอีก ' + intFmt(ct.gap) + ' THB (เก็บเพิ่มเดือนละ ' + intFmt(ct.monthly) + ')']);
         return `<div class="card" style="margin-top:12px;"><h3 style="display:flex; justify-content:space-between;">🌴 เกษียณได้เมื่อไร<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + ' อายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
     }
-    function renderInterest() {
+    function renderInterestBody() {
         const root = document.getElementById('interest-root'); if (!root) return;
         const M = intModel();
         if (!intView) {
@@ -1033,6 +1033,24 @@
             if (un.length) html += `<details class="card"><summary style="font-size:13px; cursor:pointer;">บัญชีอื่นใน Wallet ที่ยังไม่อยู่ใน Interest (${un.length})</summary>${un.map(x => `<div class="int-row"><span>${esc(x.a)}<span class="sub">${esc(x.g)}</span></span><span>${intFmt(x.thb)} THB <button class="btn" style="width:auto; padding:3px 9px; font-size:12px; margin-left:6px;" onclick="intOpenEdit(${jsArg(x.a)}, 'dep')">＋</button></span></div>`).join('')}</details>`;
         }
         root.innerHTML = html || '<p style="color:var(--text-muted);">ไม่มีรายการ</p>';
+    }
+    let intQuery = '';
+    function renderInterest() {
+        const root = document.getElementById('interest-root'); if (!root) return;
+        renderInterestBody();
+        root.innerHTML = `<input id="int-q" type="search" placeholder="🔍 ค้นหา (ชื่อบัญชี สถาบัน หมวด)" value="${esc(intQuery)}" oninput="intSearch(this.value)" style="width:100%; margin-bottom:10px;"><div id="int-results"></div><div id="int-body">${root.innerHTML}</div>`;
+        if (intQuery) intSearch(intQuery, true);
+    }
+    function intSearch(q, keep) {
+        intQuery = q = String(q || '').trim().toLowerCase();
+        const box = document.getElementById('int-results'), body = document.getElementById('int-body'); if (!box) return;
+        if (!q) { box.innerHTML = ''; body.style.display = ''; return; }
+        body.style.display = 'none';
+        const M = intModel(), hit = M.items.filter(it => {
+            const kind = INT_KINDS.find(x => x[0] === it.k), g = accMainOf(it.a) || '';
+            return (it.a + ' ' + g + ' ' + (kind ? kind[1] : '')).toLowerCase().includes(q);
+        });
+        box.innerHTML = hit.length ? `<div class="card"><div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">พบ ${hit.length} รายการ · รวม ${intFmt(hit.reduce((t, x) => t + x.info.thb, 0))} THB</div>${hit.map(it => { const kind = INT_KINDS.find(x => x[0] === it.k); return `<div style="font-size:11px; color:var(--text-muted); margin-top:6px;">${kind ? kind[2] + ' ' + kind[1] : ''} · ${esc(accMainOf(it.a) || '')}</div>` + intRowHtml(it); }).join('')}</div>` : '<p style="color:var(--text-muted); font-size:13px;">ไม่พบรายการ</p>';
     }
     function renderAccountInterestCard(name) {
         const el = document.getElementById('account-interest-card'); if (!el) return;
