@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://script.google.com https://*.googleusercontent.com https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
     <title>Wallet PWA - Offline First & Smart Budget</title>
     <link rel="preconnect" href="https://script.google.com">
@@ -67,6 +67,9 @@
         .acc-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-weight: bold; cursor: pointer; user-select: none; }
         .sub-acc-container { display: none; margin-top: 4px; }
         .sub-acc-container.expanded { display: block; }
+        html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+        input[type=datetime-local], input[type=date], input[type=time] { min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; }
+        @media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
         .drag-h { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; padding: 4px 10px; font-size: 20px; line-height: 1; color: var(--text-muted); }
         .dragging { opacity: .4; }
         .drop-before { box-shadow: 0 -3px 0 0 var(--primary); }
@@ -644,7 +647,8 @@
     };
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
-    const APP_BUILD = 'b13';
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
+    const APP_BUILD = 'b14';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
