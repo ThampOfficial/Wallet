@@ -648,7 +648,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b14';
+    const APP_BUILD = 'b15';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -782,6 +782,53 @@
         localStorage.setItem('wallet_acc_flags', JSON.stringify(accountFlags));
         renderAccountsList();
         if (document.getElementById('account-manager-modal') && document.getElementById('account-manager-modal').classList.contains('active')) renderAccountManagerList();
+    }
+
+    // Interest rates no longer live in account names (they go stale): rename these everywhere, once the Google Sheet has the new names.
+    // Safe to run on every load and after every sync: renaming is idempotent.
+    const ACC_RENAMES = { 'CIMB 1.88%': 'CIMB Speed D', 'CIMB Chill D Max 2.88%': 'CIMB Chill D', 'ME SAVE 8170 1.5%': 'ME SAVE 8170', 'SCB 1.5%': 'SCB Online', 'Egat  SC 2.7%': 'Egat SC', 'Egat SC 2.7%': 'Egat SC', 'Alpha 2% 500k': 'Alpha 500k' };
+    const accRn = n => (typeof n === 'string' && Object.prototype.hasOwnProperty.call(ACC_RENAMES, n.trim())) ? ACC_RENAMES[n.trim()] : n;
+    function renameTxList(list) {
+        let ch = false;
+        list.forEach(t => {
+            const a = accRn(t.account), b = accRn(t.transfers);
+            if (a !== t.account) { t.account = a; ch = true; }
+            if (b !== t.transfers) { t.transfers = b; ch = true; }
+        });
+        return ch;
+    }
+    function applyAccountRenames() {
+        let ch = { sub: false, flags: false, bud: false, sch: false, tx: false, out: false };
+        Object.keys(subAccountsData).forEach(m => {
+            const out = [];
+            (subAccountsData[m] || []).forEach(x => { const y = accRn(x); if (y !== x) ch.sub = true; if (!out.includes(y)) out.push(y); });
+            if (ch.sub) subAccountsData[m] = out;
+        });
+        Object.keys(accountFlags).forEach(k => {
+            if (k.slice(0, 2) !== 'S:') return;
+            const y = accRn(k.slice(2));
+            if (y !== k.slice(2)) { if (!accountFlags['S:' + y]) accountFlags['S:' + y] = accountFlags[k]; delete accountFlags[k]; ch.flags = true; }
+        });
+        budgetData.forEach(b => { if (Array.isArray(b.excludeAccs)) { const n = b.excludeAccs.map(accRn); if (n.some((v, i) => v !== b.excludeAccs[i])) { b.excludeAccs = n; ch.bud = true; } } });
+        scheduleData.forEach(x => { const a = accRn(x.account), b = accRn(x.transferTo); if (a !== x.account) { x.account = a; ch.sch = true; } if (b !== x.transferTo) { x.transferTo = b; ch.sch = true; } });
+        ch.tx = renameTxList(transactions);
+        outbox.forEach(o => { if (o.tx && renameTxList([o.tx])) ch.out = true; });
+        if (ch.sub) localStorage.setItem('wallet_subaccounts_map', JSON.stringify(subAccountsData));
+        if (ch.flags) localStorage.setItem('wallet_acc_flags', JSON.stringify(accountFlags));
+        if (ch.bud) localStorage.setItem('wallet_budgets_data', JSON.stringify(budgetData));
+        if (ch.sch) localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+        if (ch.tx) { try { localStorage.setItem('wallet_offline_transactions', JSON.stringify(transactions)); } catch (e) {} }
+        if (ch.out) localStorage.setItem('wallet_outbox', JSON.stringify(outbox));
+    }
+    applyAccountRenames();
+
+    // one-time: yearly premium for the ออมสิน ทิพย policy (10 premiums of 50,000; 6 paid, last one due in 2030), paid from Krungsri SPK like the last two
+    if (localStorage.getItem('wallet_sched_oms_v1') !== '1') {
+        if (!scheduleData.some(x => String(x.title || '').indexOf('ออมสิน ทิพย') >= 0)) {
+            scheduleData.push({ title: 'เบี้ยประกัน ออมสิน ทิพย (งวดสุดท้าย ส.ค. 2030)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'ออมสิน ทิพย 2021 15/10', frequency: 'Yearly', startDate: '2027-08-28', amount: 50000, currency: 'THB' });
+            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+        }
+        localStorage.setItem('wallet_sched_oms_v1', '1');
     }
     function accMainOf(acc) {
         const a = String(acc).toLowerCase();
@@ -1050,6 +1097,7 @@
                         if (outbox.some(o => !o.sent && o.tries < 8)) flushOutbox();
                         fresh.sort((a, b) => parseUniversalDate(b).getTime() - parseUniversalDate(a).getTime());
 
+                        renameTxList(fresh);   // the script may still serve a cached copy with the old account names
                         const freshStr = JSON.stringify(fresh);
                         if (freshStr === JSON.stringify(transactions)) { setSyncStatus(outbox.length ? 'Saving to sheet...' : 'Synced'); return; }
                         transactions = fresh;
