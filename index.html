@@ -669,7 +669,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b18';
+    const APP_BUILD = 'b19';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -986,6 +986,8 @@
         const eAge = early ? ageNow + early.m / 12 : null, eDate = early ? intAddMonths(today, early.m) : null;
         const head = early ? (early.m === 0 ? 'เกษียณได้เลยตอนนี้' : `เกษียณได้ตอนอายุ ${Math.floor(eAge)} ปี ${Math.round((eAge % 1) * 12)} เดือน`) : 'ยังไม่พอจนถึงอายุ ' + RET.life;
         const rows = [['อายุตอนนี้', ageNow.toFixed(1) + ' ปี'], ['วันที่เกษียณได้เร็วสุด', eDate ? intDate(eDate) : '-'], ['ใช้เดือนละ (เงินวันนี้)', intFmt(S) + ' THB'], ['ผลตอบแทนหลังเกษียณ', (g * 100).toFixed(2) + '% (เฉลี่ยจากรายการ) · เงินเฟ้อ ' + RET.infl + '%']];
+        const c0 = at(0);
+        if (c0) rows.push([`ถ้าเกษียณวันนี้ อยู่ถึงอายุ ${RET.life} ใช้ได้เดือนละ`, intFmt(c0.sustain + c0.pAvg) + ' THB' + (c0.pAvg > 0 ? ` (รวมบำนาญรัฐเฉลี่ย ${intFmt(c0.pAvg)})` : '')]);
         if (ct) rows.push([`ถ้าเกษียณ ${RET.target} ปี`, ct.gap <= 0 ? 'พอ (มี ' + intFmt(ct.Wr) + ' ≥ ต้องมี ' + intFmt(ct.need) + ')' : 'ขาดอีก ' + intFmt(ct.gap) + ' THB (เก็บเพิ่มเดือนละ ' + intFmt(ct.monthly) + ')']);
         return `<div class="card" style="margin-top:12px;"><h3 style="display:flex; justify-content:space-between;">🌴 เกษียณได้เมื่อไร<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + ' อายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
     }
@@ -1025,6 +1027,11 @@
             });
             html += `</div>`;
         });
+        if (intView === 'dep') {
+            const bal = intBalances(), d = intData(), skip = /credit|trade|lend|obsolet|cash|foreign|loan/i;
+            const un = Object.keys(bal).filter(a => !getInterest().some(x => x.a === a) && !d.del.includes(a)).map(a => ({ a, g: accMainOf(a) || '', thb: Object.keys(bal[a]).reduce((t, c) => t + convertCurrency(bal[a][c], c, 'THB'), 0) })).filter(x => x.thb > 0 && !skip.test(x.g)).sort((x, y) => y.thb - x.thb);
+            if (un.length) html += `<details class="card"><summary style="font-size:13px; cursor:pointer;">บัญชีอื่นใน Wallet ที่ยังไม่อยู่ใน Interest (${un.length})</summary>${un.map(x => `<div class="int-row"><span>${esc(x.a)}<span class="sub">${esc(x.g)}</span></span><span>${intFmt(x.thb)} THB <button class="btn" style="width:auto; padding:3px 9px; font-size:12px; margin-left:6px;" onclick="intOpenEdit(${jsArg(x.a)}, 'dep')">＋</button></span></div>`).join('')}</details>`;
+        }
         root.innerHTML = html || '<p style="color:var(--text-muted);">ไม่มีรายการ</p>';
     }
     function renderAccountInterestCard(name) {
@@ -1066,7 +1073,7 @@
         const hold = (it && getHold(name)) || [], ccy = it ? getHoldCcy(name) : 'THB';
         const f = (id, label, v, type, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input id="${id}" type="${type || 'text'}" ${extra || ''} value="${esc(v == null ? '' : v)}" style="width:100%; margin-top:2px;"></label>`;
         document.getElementById('int-modal-box').innerHTML = `<h3 style="margin-bottom:10px;">${it ? 'แก้ไข: ' + esc(name) : 'เพิ่มรายการ Interest'}</h3>
-            ${it ? `<input type="hidden" id="iem-name" value="${esc(name)}">` : `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">บัญชีใน Wallet (เลือกหรือพิมพ์ชื่อให้ตรง)<input id="iem-name" list="iem-names" style="width:100%; margin-top:2px;"><datalist id="iem-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>`}
+            ${it ? `<input type="hidden" id="iem-name" value="${esc(name)}">` : `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">บัญชีใน Wallet (เลือกหรือพิมพ์ชื่อให้ตรง)<input id="iem-name" list="iem-names" value="${esc(name || '')}" style="width:100%; margin-top:2px;"><datalist id="iem-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>`}
             <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">ประเภท<select id="iem-k" onchange="iemKindChange()" style="width:100%; margin-top:2px;">${INT_KINDS.map(x => `<option value="${x[0]}" ${x[0] === k ? 'selected' : ''}>${x[2]} ${x[1]}</option>`).join('')}</select></label>
             <div id="iem-rate-box">${f('iem-r', 'ดอกเบี้ย % ต่อปี (ว่าง = ไม่มี)', it && it.r, 'number', 'step="any"')}${f('iem-t', 'ภาษีหัก ณ ที่จ่าย %', it ? it.t : 15, 'number', 'step="any"')}${f('iem-cf', 'จ่ายดอกเบี้ยกี่ครั้งต่อปี (พันธบัตร/หุ้นกู้)', it && it.cf, 'number')}</div>
             ${f('iem-s', 'วันเริ่ม', it && it.s, 'date')}${f('iem-e', 'วันครบกำหนด (ว่าง = ตลอดไป)', it && it.e, 'date')}
