@@ -184,6 +184,7 @@
     <!-- TAB 1: ACCOUNTS -->
     <div id="tab-accounts" class="tab-content active">
         <div id="accounts-main-view">
+            <div id="owner-bar-acc"></div>
             <div style="display: flex; gap: 8px; margin-bottom: 12px;">
                 <input type="text" id="global-search-input" placeholder="🔍 ค้นหา Transaction (ชื่อ, ร้าน, หมวดหมู่...)" oninput="handleGlobalSearch(this.value)" style="flex: 1; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--card-bg); color: var(--text-main);">
                 <button class="btn" style="width: auto; padding: 6px 12px; font-size: 13px; background: var(--text-muted);" onclick="openAllTransactionsModal()">📋 All Tx</button>
@@ -651,7 +652,7 @@
     const withKey = obj => Object.assign({ key: API_KEY }, obj);
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
-    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data'];
+    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners'];
     let settingsReady = false, applyingRemote = false, settingsPushTimer = null;
     const _rawSetItem = Storage.prototype.setItem;
     const isEmptyVal = v => v === null || v === undefined || ['', '{}', '[]', 'null'].includes(String(v).trim());
@@ -669,7 +670,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b21';
+    const APP_BUILD = 'b22';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -795,6 +796,26 @@
     // per-account switches: tot = show in total assets / net worth, grp = add to its main account's total
     // keys: 'S:<sub-account or plain account>' and 'M:<main account>'; everything defaults to ON
     let accountFlags = JSON.parse(localStorage.getItem('wallet_acc_flags')) || {};
+    // ---- owner of each account: 'me' (default) or 'p' (partner). Sub-account setting wins, otherwise the group's. ----
+    function ownersMap() { try { return JSON.parse(localStorage.getItem('wallet_owners') || '{}') || {}; } catch (e) { return {}; } }
+    function ownerOf(acc) { const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || 'me'; }
+    let ownerView = localStorage.getItem('wallet_owner_view') || 'all';
+    const ownerOk = acc => ownerView === 'all' || ownerOf(acc) === ownerView;
+    function ownerBarHtml() {
+        return `<div style="display:flex; gap:6px; margin-bottom:10px;">${[['all', 'ทั้งครอบครัว'], ['me', 'เรา'], ['p', 'แฟน']].map(([v, l]) => `<button class="btn" style="flex:1; padding:6px; font-size:13px; ${ownerView === v ? '' : 'background:var(--text-muted);'}" onclick="setOwnerView('${v}')">${l}</button>`).join('')}</div>`;
+    }
+    function renderOwnerBars() { const e = document.getElementById('owner-bar-acc'); if (e) e.innerHTML = ownerBarHtml(); }
+    function setOwnerView(v) { ownerView = v; try { localStorage.setItem('wallet_owner_view', v); } catch (e) {} renderOwnerBars(); renderAccountsList(); renderInterest(); }
+    function setOwner(key, v) {
+        const o = ownersMap(); if (v === '') delete o[key]; else o[key] = v;
+        localStorage.setItem('wallet_owners', JSON.stringify(o));
+        renderAccountsList(); renderInterest();
+        if (document.getElementById('account-manager-modal').classList.contains('active')) renderAccountManagerList();
+    }
+    function ownerSel(key, withInherit) {
+        const v = ownersMap()[key] || '';
+        return `<select onchange="setOwner(${jsArg(key)}, this.value)" style="font-size:11px; padding:2px 4px; width:auto;">${withInherit ? `<option value="" ${v === '' ? 'selected' : ''}>เจ้าของ: ตามกลุ่ม</option>` : ''}<option value="me" ${v === 'me' || (!withInherit && v === '') ? 'selected' : ''}>เจ้าของ: เรา</option><option value="p" ${v === 'p' ? 'selected' : ''}>เจ้าของ: แฟน</option></select>`;
+    }
     function accFlag(key, field) { return !(accountFlags[key] && accountFlags[key][field] === false); }
     function setAccFlag(key, field, on) {
         if (!accountFlags[key]) accountFlags[key] = {};
@@ -927,7 +948,7 @@
     function intModel() {
         const bal = intBalances(), today = new Date(); today.setHours(0, 0, 0, 0);
         const to = intAddMonths(today, 12), months = new Array(12).fill(0), events = [];
-        const items = getInterest().map(it => {
+        const items = getInterest().filter(it => ownerOk(it.a)).map(it => {
             const info = intItemInfo(it, bal);
             let yearly = 0;
             if (it.k === 'dep' && it.r) {
@@ -956,6 +977,7 @@
     }
 
     /* ---- Retirement (settings copied from the interest notebook, profile 1) ---- */
+    const RET_SEED_P = { birth: '1997-01-26', target: 60, life: 85, spend: 50000, infl: 2.5, mkt: 4, pensions: [] };
     const RET_SEED = { birth: '1994-03-07', target: 60, life: 85, spend: 80000, infl: 2.5, mkt: 4,
         pensions: [{ n: 'ประกันสังคม', amt: 58845, ccy: 'THB', age: 65 }, { n: 'CPP', amt: 35, ccy: 'CAD', age: 65 }] };
     function retCalc(W, g, f, n, N, S, pv) {
@@ -971,6 +993,7 @@
         return pv;
     }
     function retHtml(M) {
+        if (ownerView === 'all') return `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><p style="font-size:13px; color:var(--text-muted);">แผนเกษียณคิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบนเพื่อดู</p></div>`;
         const RET = retCfg();
         const b = intParse(RET.birth), f = RET.infl / 100, S = RET.spend, today = M.today;
         const earn = M.items.filter(x => x.r && x.info.thb > 0), ep = earn.reduce((a, x) => a + x.info.thb, 0);
@@ -1034,7 +1057,7 @@
         }
         if (intView === 'dep') {
             const bal = intBalances(), d = intData(), skip = /credit|trade|lend|obsolet|cash|foreign|loan/i;
-            const un = Object.keys(bal).filter(a => !getInterest().some(x => x.a === a) && !d.del.includes(a)).map(a => ({ a, g: accMainOf(a) || '', thb: Object.keys(bal[a]).reduce((t, c) => t + convertCurrency(bal[a][c], c, 'THB'), 0) })).filter(x => x.thb > 0 && !skip.test(x.g)).sort((x, y) => y.thb - x.thb);
+            const un = Object.keys(bal).filter(a => !getInterest().some(x => x.a === a) && !d.del.includes(a) && ownerOk(a)).map(a => ({ a, g: accMainOf(a) || '', thb: Object.keys(bal[a]).reduce((t, c) => t + convertCurrency(bal[a][c], c, 'THB'), 0) })).filter(x => x.thb > 0 && !skip.test(x.g)).sort((x, y) => y.thb - x.thb);
             if (un.length) html += `<details class="card"><summary style="font-size:13px; cursor:pointer;">บัญชีอื่นใน Wallet ที่ยังไม่อยู่ใน Interest (${un.length})</summary>${un.map(x => `<div class="int-row"><span>${esc(x.a)}<span class="sub">${esc(x.g)}</span></span><span>${intFmt(x.thb)} THB <button class="btn" style="width:auto; padding:3px 9px; font-size:12px; margin-left:6px;" onclick="intOpenEdit(${jsArg(x.a)}, 'dep')">＋</button></span></div>`).join('')}</details>`;
         }
         root.innerHTML = html || '<p style="color:var(--text-muted);">ไม่มีรายการ</p>';
@@ -1043,7 +1066,7 @@
     function renderInterest() {
         const root = document.getElementById('interest-root'); if (!root) return;
         renderInterestBody();
-        root.innerHTML = `<input id="int-q" type="search" placeholder="🔍 ค้นหา (ชื่อบัญชี สถาบัน หมวด)" value="${esc(intQuery)}" oninput="intSearch(this.value)" style="width:100%; margin-bottom:10px;"><div id="int-results"></div><div id="int-body">${root.innerHTML}</div>`;
+        root.innerHTML = ownerBarHtml() + `<input id="int-q" type="search" placeholder="🔍 ค้นหา (ชื่อบัญชี สถาบัน หมวด)" value="${esc(intQuery)}" oninput="intSearch(this.value)" style="width:100%; margin-bottom:10px;"><div id="int-results"></div><div id="int-body">${root.innerHTML}</div>`;
         if (intQuery) intSearch(intQuery, true);
     }
     function intSearch(q, keep) {
@@ -1080,7 +1103,7 @@
     }
     function getHold(n) { const d = intData(); return d.hold[n] !== undefined ? d.hold[n] : INT_HOLD_SEED[n]; }
     function getHoldCcy(n) { const d = intData(); return d.holdCcy[n] || INT_HOLD_CCY_SEED[n] || 'THB'; }
-    function retCfg() { const d = intData(); return Object.assign({}, RET_SEED, d.ret || {}); }
+    function retCfg() { const d = intData(); return ownerView === 'p' ? Object.assign({}, RET_SEED_P, d.retP || {}) : Object.assign({}, RET_SEED, d.ret || {}); }
     const iemV = id => document.getElementById(id).value;
     const iemNum = id => { const v = parseFloat(iemV(id)); return isNaN(v) ? null : v; };
     function iemHoldRow(h) {
@@ -1144,7 +1167,7 @@
         const n = id => parseFloat(iemV(id)), b = iemV('ier-birth');
         if (!b || isNaN(n('ier-target')) || isNaN(n('ier-life')) || isNaN(n('ier-spend'))) { alert('กรอกวันเกิด อายุ และค่าใช้จ่ายให้ครบ'); return; }
         const pens = [...document.querySelectorAll('#ier-pens .iem-p')].map(r => { const i = r.querySelectorAll('input'), c = r.querySelector('select').value; return { n: i[0].value.trim() || 'บำนาญ', amt: parseFloat(i[1].value) || 0, ccy: c, age: parseFloat(i[2].value) || 65 }; }).filter(p => p.amt > 0);
-        const d = intData(); d.ret = { birth: b, target: n('ier-target'), life: n('ier-life'), spend: n('ier-spend'), infl: n('ier-infl') || 0, mkt: n('ier-mkt') || 0, pensions: pens };
+        const d = intData(); d[ownerView === 'p' ? 'retP' : 'ret'] = { birth: b, target: n('ier-target'), life: n('ier-life'), spend: n('ier-spend'), infl: n('ier-infl') || 0, mkt: n('ier-mkt') || 0, pensions: pens };
         intSave(d); intCloseModal(); renderInterest();
     }
     function accMainOf(acc) {
@@ -1446,6 +1469,7 @@
     }
 
     function renderAccountsList() {
+        renderOwnerBars();
         const accountsList = document.getElementById('accounts-list');
         const balanceGrid = document.getElementById('total-balance-grid');
 
@@ -1458,6 +1482,7 @@
             if (amtVal === 0) return;
 
             let acc = (t.account && String(t.account).trim() !== "") ? cleanGarbageText(String(t.account).trim()) : 'General';
+            if (!ownerOk(acc)) return;
             let cur = (t.currency && String(t.currency).trim() !== "") ? cleanGarbageText(String(t.currency).trim()) : defaultCurrency;
 
             if (!rawAccs[acc]) rawAccs[acc] = {};
@@ -1521,7 +1546,9 @@
             let mainCurTotals = {};
             let subHtml = '';
 
+            if (ownerView !== 'all' && !subs.some(ownerOk) && !ownerOk(main)) return;
             subs.forEach(sub => {
+                if (!ownerOk(sub)) return;
                 let subCurMap = rawAccs[sub] || {};
                 let subTextArr = [];
                 let primaryCur = defaultCurrency;
@@ -1589,6 +1616,7 @@
             let otherSubHtml = '';
 
             unassignedSubs.forEach(sub => {
+                if (!ownerOk(sub)) return;
                 let subCurMap = rawAccs[sub] || {};
                 let subTextArr = [];
                 let primaryCur = defaultCurrency;
@@ -1970,12 +1998,14 @@
             html += `<div class="mrow" data-main="${esc(main)}" style="margin-bottom:8px; border:1px solid var(--border); padding:8px; border-radius:6px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;"><div style="display:flex; align-items:center; gap:4px;"><span class="drag-h" data-kind="main" data-main="${esc(main)}" title="Drag to reorder">☰</span><strong>💳 ${esc(main)} (Main)</strong></div><button onclick="deleteMainAccount(${jsArg(main)})" style="background:none; border:none; color:var(--danger); cursor:pointer; font-size:12px;">Delete</button></div>
                 <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin-top:6px;"><input type="checkbox" ${accFlag('M:' + main, 'tot') ? 'checked' : ''} onchange="setAccFlag(${jsArg('M:' + main)}, 'tot', this.checked)"> Show this group in total assets</label>
+                <div style="margin-top:6px;">${ownerSel('M:' + main, false)}</div>
                 <div style="margin-top:8px; padding-left:16px;"><div style="display:flex; gap:6px; margin-bottom:6px;"><input type="text" id="sub-input-${main}" placeholder="Add sub-account..." style="font-size:12px; padding:4px;"><button class="btn" style="width:auto; padding:4px 8px; font-size:12px;" onclick="addSubAccountDirect(${jsArg(main)})">+ Sub</button></div>`;
             let subs = subAccountsData[main] || [];
             subs.forEach((sub, sIdx) => {
                 html += `<div class="sub-acc-row" data-main="${esc(main)}" data-sub="${esc(sub)}" style="flex-wrap:wrap;"><span style="display:flex; align-items:center;"><span class="drag-h" data-kind="sub" data-main="${esc(main)}" data-sub="${esc(sub)}" title="Drag to reorder">☰</span>${esc(sub)}</span><div style="display:flex; align-items:center; gap:8px;"><button onclick="removeSubFromMain(${jsArg(main)}, ${sIdx})" style="background:none; border:none; color:var(--danger); cursor:pointer; font-size:11px;">[x]</button></div>
                     <div style="width:100%; display:flex; gap:14px; font-size:11px; color:var(--text-muted); margin-top:4px;">
                         <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" ${accFlag('S:' + sub, 'grp') ? 'checked' : ''} onchange="setAccFlag(${jsArg('S:' + sub)}, 'grp', this.checked)"> Add to ${esc(main)} total</label>
+                        ${ownerSel('S:' + sub, true)}
                         <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" ${accFlag('S:' + sub, 'tot') ? 'checked' : ''} onchange="setAccFlag(${jsArg('S:' + sub)}, 'tot', this.checked)"> Show in total assets</label>
                     </div></div>`;
             });
