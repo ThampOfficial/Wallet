@@ -346,6 +346,8 @@
 </div>
 
 <!-- Modal All Transactions -->
+<div id="int-modal" class="modal-overlay"><div class="modal-box" id="int-modal-box"></div></div>
+
 <div id="all-tx-modal" class="modal-overlay">
     <div class="modal-box" style="max-width: 600px;">
         <h3 id="all-tx-modal-title" style="margin-bottom: 12px;">All Transactions</h3>
@@ -649,7 +651,7 @@
     const withKey = obj => Object.assign({ key: API_KEY }, obj);
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
-    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags'];
+    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data'];
     let settingsReady = false, applyingRemote = false, settingsPushTimer = null;
     const _rawSetItem = Storage.prototype.setItem;
     const isEmptyVal = v => v === null || v === undefined || ['', '{}', '[]', 'null'].includes(String(v).trim());
@@ -667,7 +669,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b17';
+    const APP_BUILD = 'b18';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -854,7 +856,7 @@
        Balances always come from the Wallet account of the same name; only the interest details below are kept here.
        k: dep | bond | govt | ins | lot | fund | gold.  r = rate %/yr (null = none), t = tax %, s/e = start/end, cf = coupons per year,
        pay = fixed payouts [date, amount, 'i' interest | 'p' principal]; m = monthly payout [from, to, amount]. */
-    const INTEREST = [
+    const INTEREST_SEED = [
         { k: 'dep', a: 'Krungsri kept', r: 1, t: 15 }, { k: 'dep', a: 'CIMB Speed D', r: 1.05, t: 15 }, { k: 'dep', a: 'CIMB Chill D', r: 0.5, t: 15 },
         { k: 'dep', a: 'SCB Online', r: 1.5, t: 15 }, { k: 'dep', a: 'ME SAVE 8170', r: 0.5, t: 15 }, { k: 'dep', a: 'Tmrw', r: 0.1, t: 15 },
         { k: 'dep', a: 'UOB SG', r: 0.1, t: 0 }, { k: 'dep', a: 'Egat SC', r: 2.7, t: 15 },
@@ -880,12 +882,12 @@
         { k: 'gold', a: 'เป๋าตัง ออมทอง' }
     ];
     // per-holding detail from the interest notebook (prices as of 2 Nov 2026)
-    const INT_HOLD = {
+    const INT_HOLD_SEED = {
         'Dime': [['GOOGL', 16.3254416, 278.99], ['O', 55.614917, 57.58], ['NVDA', 15.0928401, 202.06], ['AMZN', 9.7242192, 245.63], ['MSFT', 4.326972, 507.12], ['MTS-GOLD (1 oz)', 0.3951, 3945.4]],
         'iTrade': [['CA', 50, 27.2], ['JEPQ', 50, 27.2], ['RY', 8, 53.87], ['XEQT', 20, 44.69], ['ZSP', 5, 115.6]],
         'เป๋าตัง ออมทอง': [['ทอง 99.99% (1 oz)', 1, 3883.27], ['ทอง 96.5% (1 BG)', 1, 1835.29]]
     };
-    const INT_HOLD_CCY = { 'Dime': 'USD', 'iTrade': 'CAD', 'เป๋าตัง ออมทอง': 'USD' };
+    const INT_HOLD_CCY_SEED = { 'Dime': 'USD', 'iTrade': 'CAD', 'เป๋าตัง ออมทอง': 'USD' };
     const INT_KINDS = [['dep', 'เงินฝาก', '🏦'], ['bond', 'หุ้นกู้', '📄'], ['govt', 'พันธบัตร', '🏛️'], ['ins', 'ประกัน', '🛡️'], ['lot', 'สลาก', '🎟️'], ['fund', 'กองทุน / หุ้น', '📈'], ['gold', 'ทอง', '🪙']];
     let intView = '';   // '' = home, otherwise a kind
 
@@ -925,7 +927,7 @@
     function intModel() {
         const bal = intBalances(), today = new Date(); today.setHours(0, 0, 0, 0);
         const to = intAddMonths(today, 12), months = new Array(12).fill(0), events = [];
-        const items = INTEREST.map(it => {
+        const items = getInterest().map(it => {
             const info = intItemInfo(it, bal);
             let yearly = 0;
             if (it.k === 'dep' && it.r) {
@@ -950,11 +952,11 @@
         if (it.e) bits.push('ถึง ' + it.e);
         else if (it.k === 'dep' && it.r) bits.push('ตลอดไป');
         if (it.yearly) bits.push('~' + intFmt(it.yearly) + ' THB/ปี');
-        return `<div class="int-row" style="cursor:pointer;" onclick="goAccount(${jsArg(it.a)})"><span>${esc(it.a)}<span class="sub">${esc(bits.join(' · ') || (it.k === 'dep' ? 'ไม่มีดอกเบี้ย' : ''))}</span></span><span style="text-align:right;">${i.nat.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(i.main)}</span></div>`;
+        return `<div class="int-row" style="cursor:pointer;" onclick="goAccount(${jsArg(it.a)})"><span>${esc(it.a)}<span class="sub">${esc(bits.join(' · ') || (it.k === 'dep' ? 'ไม่มีดอกเบี้ย' : ''))}</span></span><span style="text-align:right;">${i.nat.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(i.main)} <span style="padding:2px 6px;" onclick="event.stopPropagation(); intOpenEdit(${jsArg(it.a)})">✏️</span></span></div>`;
     }
 
     /* ---- Retirement (settings copied from the interest notebook, profile 1) ---- */
-    const RET = { birth: '1994-03-07', target: 60, life: 85, spend: 80000, infl: 2.5, mkt: 4,
+    const RET_SEED = { birth: '1994-03-07', target: 60, life: 85, spend: 80000, infl: 2.5, mkt: 4,
         pensions: [{ n: 'ประกันสังคม', amt: 58845, ccy: 'THB', age: 65 }, { n: 'CPP', amt: 35, ccy: 'CAD', age: 65 }] };
     function retCalc(W, g, f, n, N, S, pv) {
         const mr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1, Wr = W / Math.pow(1 + f, n / 12);
@@ -963,11 +965,13 @@
         return { mr, Wr, need, gap, sustain: Wr / ann(mr, N), pAvg, monthly: gap > 0 ? (n > 0 ? gap / fva(mr, n) : gap) : 0 };
     }
     function retPensionPV(R, life, mr) {
+        const RET = retCfg();
         const ann = (i, k) => i === 0 ? k : (1 - Math.pow(1 + i, -k)) / i; let pv = 0;
         RET.pensions.forEach(p => { const m = convertCurrency(p.amt, p.ccy, 'THB'), sa = Math.max(p.age, R), k = Math.floor((life - sa) * 12); if (m > 0 && k > 0) pv += m * ann(mr, k) / Math.pow(1 + mr, (sa - R) * 12); });
         return pv;
     }
     function retHtml(M) {
+        const RET = retCfg();
         const b = intParse(RET.birth), f = RET.infl / 100, S = RET.spend, today = M.today;
         const earn = M.items.filter(x => x.r && x.info.thb > 0), ep = earn.reduce((a, x) => a + x.info.thb, 0);
         const g = ep > 0 ? earn.reduce((a, x) => a + x.info.thb * x.r * (1 - (x.t || 0) / 100), 0) / ep / 100 : 0;
@@ -983,7 +987,7 @@
         const head = early ? (early.m === 0 ? 'เกษียณได้เลยตอนนี้' : `เกษียณได้ตอนอายุ ${Math.floor(eAge)} ปี ${Math.round((eAge % 1) * 12)} เดือน`) : 'ยังไม่พอจนถึงอายุ ' + RET.life;
         const rows = [['อายุตอนนี้', ageNow.toFixed(1) + ' ปี'], ['วันที่เกษียณได้เร็วสุด', eDate ? intDate(eDate) : '-'], ['ใช้เดือนละ (เงินวันนี้)', intFmt(S) + ' THB'], ['ผลตอบแทนหลังเกษียณ', (g * 100).toFixed(2) + '% (เฉลี่ยจากรายการ) · เงินเฟ้อ ' + RET.infl + '%']];
         if (ct) rows.push([`ถ้าเกษียณ ${RET.target} ปี`, ct.gap <= 0 ? 'พอ (มี ' + intFmt(ct.Wr) + ' ≥ ต้องมี ' + intFmt(ct.need) + ')' : 'ขาดอีก ' + intFmt(ct.gap) + ' THB (เก็บเพิ่มเดือนละ ' + intFmt(ct.monthly) + ')']);
-        return `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + ' อายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
+        return `<div class="card" style="margin-top:12px;"><h3 style="display:flex; justify-content:space-between;">🌴 เกษียณได้เมื่อไร<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + ' อายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
     }
     function renderInterest() {
         const root = document.getElementById('interest-root'); if (!root) return;
@@ -1008,13 +1012,13 @@
         const kind = INT_KINDS.find(x => x[0] === intView), its = M.items.filter(x => x.k === intView);
         const groups = [], gm = {};
         its.forEach(it => { const g = accMainOf(it.a) || 'Others'; if (!gm[g]) { gm[g] = { g, items: [] }; groups.push(gm[g]); } gm[g].items.push(it); });
-        let html = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><button class="btn" style="width:auto; background:var(--text-muted);" onclick="intSetView('')">← Interest</button><h2 style="margin:0; font-size:16px;">${kind[2]} ${kind[1]}</h2></div>`;
+        let html = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><button class="btn" style="width:auto; background:var(--text-muted);" onclick="intSetView('')">← Interest</button><h2 style="margin:0; font-size:16px;">${kind[2]} ${kind[1]}</h2></div><button class="btn" style="background:var(--text-muted); margin-bottom:10px;" onclick="intOpenEdit('', '${intView}')">＋ เพิ่มรายการ</button>`;
         groups.forEach(g => {
             const tot = g.items.reduce((s, x) => s + x.info.thb, 0);
             html += `<div class="card"><div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;"><b>${esc(g.g)}</b><span style="color:var(--text-muted);">${intFmt(tot)} THB</span></div>${g.items.map(intRowHtml).join('')}`;
             g.items.forEach(it => {
-                const h = INT_HOLD[it.a]; if (!h) return;
-                const c = INT_HOLD_CCY[it.a], val = h.reduce((s, x) => s + x[1] * x[2], 0), valTHB = convertCurrency(val, c, 'THB');
+                const h = getHold(it.a); if (!h || !h.length) return;
+                const c = getHoldCcy(it.a), val = h.reduce((s, x) => s + x[1] * x[2], 0), valTHB = convertCurrency(val, c, 'THB');
                 html += `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:12px; color:var(--text-muted);">รายตัวจากสมุดดอกเบี้ย (ราคา 2 พ.ย.)</div>` +
                     h.map(x => `<div class="int-row"><span>${esc(x[0])}<span class="sub">${x[1].toLocaleString(undefined, { maximumFractionDigits: 4 })} × ${x[2]}</span></span><span>${(x[1] * x[2]).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${c}</span></div>`).join('') +
                     `<div class="int-row"><span><b>รวมมูลค่า</b><span class="sub">เทียบกับทุนใน Wallet ${intFmt(it.info.thb)} THB</span></span><span><b>${intFmt(valTHB)} THB</b></span></div>`;
@@ -1025,12 +1029,93 @@
     }
     function renderAccountInterestCard(name) {
         const el = document.getElementById('account-interest-card'); if (!el) return;
-        const it = INTEREST.find(x => x.a === name);
-        if (!it) { el.innerHTML = ''; return; }
+        const it = getInterest().find(x => x.a === name);
+        if (!it) { el.innerHTML = `<div class="card" style="margin-bottom:10px;"><button class="btn" style="background:var(--text-muted);" onclick="intOpenEdit(${jsArg(name)})">＋ ใส่ในหน้า Interest (ตั้งดอกเบี้ย)</button></div>`; return; }
         const M = intModel(), m = M.items.find(x => x.a === name), kind = INT_KINDS.find(x => x[0] === it.k);
         const rows = [['ชนิด', kind ? kind[1] : it.k], ['ดอกเบี้ย', it.r ? it.r + '% ต่อปี' + (it.t ? ' (tax ' + it.t + '%)' : '') : 'ไม่มี'], ['ครบกำหนด', it.e || 'ตลอดไป']];
         if (m.yearly) rows.push(['ประมาณ 12 เดือนข้างหน้า', intFmt(m.yearly) + ' THB']);
-        el.innerHTML = `<div class="card" style="margin-bottom:10px;"><h3>💰 Interest</h3>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span>${esc(String(r[1]))}</span></div>`).join('')}</div>`;
+        el.innerHTML = `<div class="card" style="margin-bottom:10px;"><h3 style="display:flex; justify-content:space-between;">💰 Interest<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenEdit(${jsArg(name)})">แก้ไข</button></h3>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span>${esc(String(r[1]))}</span></div>`).join('')}</div>`;
+    }
+
+    /* ---- Interest data you can edit in the app (synced as one key; only your changes are stored on top of the built-in list) ---- */
+    const INT_KEY = 'wallet_interest_data';
+    function intData() {
+        let d = {}; try { d = JSON.parse(localStorage.getItem(INT_KEY) || '{}') || {}; } catch (e) {}
+        return Object.assign({ ov: {}, add: [], del: [], hold: {}, holdCcy: {}, ret: null }, d);
+    }
+    function intSave(d) { localStorage.setItem(INT_KEY, JSON.stringify(d)); }
+    function getInterest() {
+        const d = intData();
+        return INTEREST_SEED.filter(x => !d.del.includes(x.a)).map(x => d.ov[x.a] ? Object.assign({}, x, d.ov[x.a]) : x).concat(d.add.filter(x => !d.del.includes(x.a)));
+    }
+    function getHold(n) { const d = intData(); return d.hold[n] !== undefined ? d.hold[n] : INT_HOLD_SEED[n]; }
+    function getHoldCcy(n) { const d = intData(); return d.holdCcy[n] || INT_HOLD_CCY_SEED[n] || 'THB'; }
+    function retCfg() { const d = intData(); return Object.assign({}, RET_SEED, d.ret || {}); }
+    const iemV = id => document.getElementById(id).value;
+    const iemNum = id => { const v = parseFloat(iemV(id)); return isNaN(v) ? null : v; };
+    function iemHoldRow(h) {
+        h = h || ['', '', ''];
+        return `<div class="iem-h" style="display:grid; grid-template-columns:1.4fr 1fr 1fr auto; gap:4px; margin-bottom:4px;"><input placeholder="ชื่อ/สัญลักษณ์" value="${esc(h[0])}"><input type="number" step="any" placeholder="จำนวน" value="${esc(h[1])}"><input type="number" step="any" placeholder="ราคา" value="${esc(h[2])}"><button type="button" class="btn" style="width:auto; padding:4px 8px; background:var(--text-muted);" onclick="this.parentNode.remove()">✕</button></div>`;
+    }
+    function iemKindChange() { const k = iemV('iem-k'); document.getElementById('iem-hold-box').style.display = (k === 'fund' || k === 'gold') ? 'block' : 'none'; document.getElementById('iem-rate-box').style.display = (k === 'ins' || k === 'lot') ? 'none' : 'block'; }
+    function iemAddHold() { document.getElementById('iem-hold').insertAdjacentHTML('beforeend', iemHoldRow()); }
+    function intCloseModal() { document.getElementById('int-modal').classList.remove('active'); }
+    function intOpenEdit(name, kindDef) {
+        const it = name ? getInterest().find(x => x.a === name) : null, k = it ? it.k : (kindDef || 'dep');
+        const names = Object.keys(intBalances()).filter(a => a && !getInterest().some(x => x.a === a)).sort();
+        const hold = (it && getHold(name)) || [], ccy = it ? getHoldCcy(name) : 'THB';
+        const f = (id, label, v, type, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input id="${id}" type="${type || 'text'}" ${extra || ''} value="${esc(v == null ? '' : v)}" style="width:100%; margin-top:2px;"></label>`;
+        document.getElementById('int-modal-box').innerHTML = `<h3 style="margin-bottom:10px;">${it ? 'แก้ไข: ' + esc(name) : 'เพิ่มรายการ Interest'}</h3>
+            ${it ? `<input type="hidden" id="iem-name" value="${esc(name)}">` : `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">บัญชีใน Wallet (เลือกหรือพิมพ์ชื่อให้ตรง)<input id="iem-name" list="iem-names" style="width:100%; margin-top:2px;"><datalist id="iem-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>`}
+            <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">ประเภท<select id="iem-k" onchange="iemKindChange()" style="width:100%; margin-top:2px;">${INT_KINDS.map(x => `<option value="${x[0]}" ${x[0] === k ? 'selected' : ''}>${x[2]} ${x[1]}</option>`).join('')}</select></label>
+            <div id="iem-rate-box">${f('iem-r', 'ดอกเบี้ย % ต่อปี (ว่าง = ไม่มี)', it && it.r, 'number', 'step="any"')}${f('iem-t', 'ภาษีหัก ณ ที่จ่าย %', it ? it.t : 15, 'number', 'step="any"')}${f('iem-cf', 'จ่ายดอกเบี้ยกี่ครั้งต่อปี (พันธบัตร/หุ้นกู้)', it && it.cf, 'number')}</div>
+            ${f('iem-s', 'วันเริ่ม', it && it.s, 'date')}${f('iem-e', 'วันครบกำหนด (ว่าง = ตลอดไป)', it && it.e, 'date')}
+            <div id="iem-hold-box"><div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">รายตัว (หุ้น/กองทุน/ทอง) สกุล <select id="iem-ccy">${Object.keys(currenciesData).map(c => `<option ${c === ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div id="iem-hold">${hold.map(iemHoldRow).join('')}</div><button type="button" class="btn" style="background:var(--text-muted); margin-bottom:8px;" onclick="iemAddHold()">＋ เพิ่มรายตัว</button></div>
+            <div style="display:flex; gap:8px;"><button class="btn" onclick="intSaveEdit()">บันทึก</button><button class="btn" style="background:var(--text-muted);" onclick="intCloseModal()">ยกเลิก</button></div>
+            ${it ? `<button class="btn" style="background:var(--danger); margin-top:8px;" onclick="intDeleteItem(${jsArg(name)})">ลบออกจาก Interest</button><p style="font-size:11px; color:var(--text-muted); margin-top:6px;">การลบไม่ลบบัญชีหรือรายการใน Wallet</p>` : ''}`;
+        document.getElementById('int-modal').classList.add('active'); iemKindChange();
+    }
+    function intSaveEdit() {
+        const name = iemV('iem-name').trim(); if (!name) { alert('ใส่ชื่อบัญชี'); return; }
+        const k = iemV('iem-k'), fields = { k, r: iemNum('iem-r'), t: iemNum('iem-t') || 0, cf: iemNum('iem-cf'), s: iemV('iem-s') || null, e: iemV('iem-e') || null };
+        if (k === 'ins' || k === 'lot') { fields.r = null; }
+        const d = intData(), inSeed = INTEREST_SEED.some(x => x.a === name), ai = d.add.findIndex(x => x.a === name);
+        d.del = d.del.filter(x => x !== name);
+        if (inSeed) d.ov[name] = Object.assign(d.ov[name] || {}, fields);
+        else if (ai >= 0) Object.assign(d.add[ai], fields); else d.add.push(Object.assign({ a: name }, fields));
+        if (k === 'fund' || k === 'gold') {
+            d.hold[name] = [...document.querySelectorAll('#iem-hold .iem-h')].map(r => { const i = r.querySelectorAll('input'); return [i[0].value.trim(), parseFloat(i[1].value) || 0, parseFloat(i[2].value) || 0]; }).filter(x => x[0] && x[1]);
+            d.holdCcy[name] = iemV('iem-ccy');
+        }
+        intSave(d); intCloseModal(); renderInterest();
+        if (document.getElementById('account-detail-view').style.display === 'block') renderAccountInterestCard(name);
+    }
+    function intDeleteItem(name) {
+        if (!confirm('ลบ "' + name + '" ออกจากหน้า Interest?')) return;
+        const d = intData();
+        d.add = d.add.filter(x => x.a !== name); delete d.ov[name];
+        if (INTEREST_SEED.some(x => x.a === name) && !d.del.includes(name)) d.del.push(name);
+        intSave(d); intCloseModal(); renderInterest();
+        if (document.getElementById('account-detail-view').style.display === 'block') renderAccountInterestCard(name);
+    }
+    function iemPenRow(p) {
+        p = p || { n: '', amt: '', ccy: 'THB', age: 65 };
+        return `<div class="iem-p" style="display:grid; grid-template-columns:1.3fr 1fr .8fr .6fr auto; gap:4px; margin-bottom:4px;"><input placeholder="ชื่อ" value="${esc(p.n)}"><input type="number" step="any" placeholder="เดือนละ" value="${esc(p.amt)}"><select>${Object.keys(currenciesData).map(c => `<option ${c === p.ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><input type="number" placeholder="อายุ" value="${esc(p.age)}"><button type="button" class="btn" style="width:auto; padding:4px 8px; background:var(--text-muted);" onclick="this.parentNode.remove()">✕</button></div>`;
+    }
+    function intOpenRet() {
+        const R = retCfg(), f = (id, label, v, type, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input id="${id}" type="${type || 'number'}" ${extra || 'step="any"'} value="${esc(v)}" style="width:100%; margin-top:2px;"></label>`;
+        document.getElementById('int-modal-box').innerHTML = `<h3 style="margin-bottom:10px;">⚙️ ตั้งค่าแผนเกษียณ</h3>
+            ${f('ier-birth', 'วันเกิด', R.birth, 'date', '')}${f('ier-target', 'อยากเกษียณตอนอายุ', R.target)}${f('ier-life', 'คาดว่าจะอยู่ถึงอายุ', R.life)}${f('ier-spend', 'ใช้เดือนละ (THB, เงินวันนี้)', R.spend)}${f('ier-infl', 'เงินเฟ้อ % ต่อปี', R.infl)}${f('ier-mkt', 'กองทุน/ทอง โตปีละ %', R.mkt)}
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">บำนาญรัฐ (ต่อเดือน ในเงินวันนี้ และอายุที่เริ่มได้)</div><div id="ier-pens">${R.pensions.map(iemPenRow).join('')}</div><button type="button" class="btn" style="background:var(--text-muted); margin-bottom:8px;" onclick="document.getElementById('ier-pens').insertAdjacentHTML('beforeend', iemPenRow())">＋ เพิ่มบำนาญ</button>
+            <div style="display:flex; gap:8px;"><button class="btn" onclick="intSaveRet()">บันทึก</button><button class="btn" style="background:var(--text-muted);" onclick="intCloseModal()">ยกเลิก</button></div>`;
+        document.getElementById('int-modal').classList.add('active');
+    }
+    function intSaveRet() {
+        const n = id => parseFloat(iemV(id)), b = iemV('ier-birth');
+        if (!b || isNaN(n('ier-target')) || isNaN(n('ier-life')) || isNaN(n('ier-spend'))) { alert('กรอกวันเกิด อายุ และค่าใช้จ่ายให้ครบ'); return; }
+        const pens = [...document.querySelectorAll('#ier-pens .iem-p')].map(r => { const i = r.querySelectorAll('input'), c = r.querySelector('select').value; return { n: i[0].value.trim() || 'บำนาญ', amt: parseFloat(i[1].value) || 0, ccy: c, age: parseFloat(i[2].value) || 65 }; }).filter(p => p.amt > 0);
+        const d = intData(); d.ret = { birth: b, target: n('ier-target'), life: n('ier-life'), spend: n('ier-spend'), infl: n('ier-infl') || 0, mkt: n('ier-mkt') || 0, pensions: pens };
+        intSave(d); intCloseModal(); renderInterest();
     }
     function accMainOf(acc) {
         const a = String(acc).toLowerCase();
