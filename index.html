@@ -670,7 +670,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b23';
+    const APP_BUILD = 'b24';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -997,7 +997,7 @@
     /* ---- Retirement (settings copied from the interest notebook, profile 1) ---- */
     const RET_SEED_P = { birth: '1997-01-26', target: 60, life: 85, spend: 50000, infl: 2.5, mkt: 4, pensions: [] };
     const RET_SEED = { birth: '1994-03-07', target: 60, life: 85, spend: 80000, infl: 2.5, mkt: 4,
-        pensions: [{ n: 'ประกันสังคม', amt: 58845, ccy: 'THB', age: 65 }, { n: 'CPP', amt: 35, ccy: 'CAD', age: 65 }] };
+        pensions: [{ n: 'ประกันสังคม', amt: 58845, ccy: 'THB', age: 65, kind: 'l' }, { n: 'CPP', amt: 35, ccy: 'CAD', age: 65, kind: 'm' }] };
     function retCalc(W, g, f, n, N, S, pv) {
         const mr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1, Wr = W / Math.pow(1 + f, n / 12);
         const ann = (i, k) => i === 0 ? k : (1 - Math.pow(1 + i, -k)) / i, fva = (i, k) => i === 0 ? k : (Math.pow(1 + i, k) - 1) / i;
@@ -1007,7 +1007,7 @@
     function retPensionPV(R, life, mr) {
         const RET = retCfg();
         const ann = (i, k) => i === 0 ? k : (1 - Math.pow(1 + i, -k)) / i; let pv = 0;
-        RET.pensions.forEach(p => { const m = convertCurrency(p.amt, p.ccy, 'THB'), sa = Math.max(p.age, R), k = Math.floor((life - sa) * 12); if (m > 0 && k > 0) pv += m * ann(mr, k) / Math.pow(1 + mr, (sa - R) * 12); });
+        RET.pensions.forEach(p => { const m = convertCurrency(p.amt, p.ccy, 'THB'), sa = Math.max(p.age, R), k = Math.floor((life - sa) * 12); if (m > 0 && k > 0) pv += (p.kind === 'l' ? m : m * ann(mr, k)) / Math.pow(1 + mr, (sa - R) * 12); });
         return pv;
     }
     function retHtml(M) {
@@ -1030,7 +1030,7 @@
         const c0 = at(0);
         if (c0) rows.push([`ถ้าเกษียณวันนี้ อยู่ถึงอายุ ${RET.life} ใช้ได้เดือนละ`, intFmt(c0.sustain + c0.pAvg) + ' THB' + (c0.pAvg > 0 ? ` (รวมบำนาญรัฐเฉลี่ย ${intFmt(c0.pAvg)})` : '')]);
         if (ct) rows.push([`ถ้าเกษียณ ${RET.target} ปี`, ct.gap <= 0 ? 'พอ (มี ' + intFmt(ct.Wr) + ' ≥ ต้องมี ' + intFmt(ct.need) + ')' : 'ขาดอีก ' + intFmt(ct.gap) + ' THB (เก็บเพิ่มเดือนละ ' + intFmt(ct.monthly) + ')']);
-        return `<div class="card" style="margin-top:12px;"><h3 style="display:flex; justify-content:space-between;">🌴 เกษียณได้เมื่อไร<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + ' อายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
+        return `<div class="card" style="margin-top:12px;"><h3 style="display:flex; justify-content:space-between;">🌴 เกษียณได้เมื่อไร<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3><div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">ใช้เงินที่มีตอนนี้ ไม่เก็บเพิ่ม ดอกเบี้ยสะสมไว้เฉยๆ กองทุน/ทองโต ${RET.mkt}%/ปี หักบำนาญรัฐ (${RET.pensions.map(p => p.n + ' ' + p.amt.toLocaleString() + ' ' + p.ccy + (p.kind === 'l' ? ' ครั้งเดียว' : ' /เดือน') + ' ตอนอายุ ' + p.age).join(', ')}) · ประมาณการเท่านั้น</p></div>`;
     }
     function renderInterestBody() {
         const root = document.getElementById('interest-root'); if (!root) return;
@@ -1121,7 +1121,11 @@
     }
     function getHold(n) { const d = intData(); return d.hold[n] !== undefined ? d.hold[n] : INT_HOLD_SEED[n]; }
     function getHoldCcy(n) { const d = intData(); return d.holdCcy[n] || INT_HOLD_CCY_SEED[n] || 'THB'; }
-    function retCfg() { const d = intData(); return ownerView === 'p' ? Object.assign({}, RET_SEED_P, d.retP || {}) : Object.assign({}, RET_SEED, d.ret || {}); }
+    function retCfg() {
+        const d = intData(), c = ownerView === 'p' ? Object.assign({}, RET_SEED_P, d.retP || {}) : Object.assign({}, RET_SEED, d.ret || {});
+        c.pensions = (c.pensions || []).map(p => p.kind ? p : Object.assign({}, p, { kind: p.n === 'ประกันสังคม' ? 'l' : 'm' }));   // older saves had no kind
+        return c;
+    }
     const iemV = id => document.getElementById(id).value;
     const iemNum = id => { const v = parseFloat(iemV(id)); return isNaN(v) ? null : v; };
     function iemHoldRow(h) {
@@ -1170,21 +1174,21 @@
         if (document.getElementById('account-detail-view').style.display === 'block') renderAccountInterestCard(name);
     }
     function iemPenRow(p) {
-        p = p || { n: '', amt: '', ccy: 'THB', age: 65 };
-        return `<div class="iem-p" style="display:grid; grid-template-columns:1.3fr 1fr .8fr .6fr auto; gap:4px; margin-bottom:4px;"><input placeholder="ชื่อ" value="${esc(p.n)}"><input type="number" step="any" placeholder="เดือนละ" value="${esc(p.amt)}"><select>${Object.keys(currenciesData).map(c => `<option ${c === p.ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><input type="number" placeholder="อายุ" value="${esc(p.age)}"><button type="button" class="btn" style="width:auto; padding:4px 8px; background:var(--text-muted);" onclick="this.parentNode.remove()">✕</button></div>`;
+        p = p || { n: '', amt: '', ccy: 'THB', age: 65, kind: 'm' };
+        return `<div class="iem-p" style="border:1px solid var(--border); border-radius:10px; padding:6px; margin-bottom:6px;"><div style="display:flex; gap:4px; margin-bottom:4px;"><input placeholder="ชื่อ" value="${esc(p.n)}" style="flex:1; min-width:0;"><button type="button" class="btn" style="width:auto; padding:4px 10px; background:var(--text-muted);" onclick="this.closest('.iem-p').remove()">✕</button></div><div style="display:grid; grid-template-columns:1.2fr .8fr .7fr; gap:4px; margin-bottom:4px;"><input type="number" step="any" placeholder="จำนวนเงิน" value="${esc(p.amt)}" style="min-width:0;"><select style="min-width:0;">${Object.keys(currenciesData).map(c => `<option ${c === p.ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><input type="number" placeholder="อายุ" value="${esc(p.age)}" style="min-width:0;"></div><select class="iem-kind" style="width:100%;"><option value="m" ${p.kind !== 'l' ? 'selected' : ''}>ได้ทุกเดือน</option><option value="l" ${p.kind === 'l' ? 'selected' : ''}>ได้ครั้งเดียว (เงินก้อน)</option></select></div>`;
     }
     function intOpenRet() {
         const R = retCfg(), f = (id, label, v, type, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input id="${id}" type="${type || 'number'}" ${extra || 'step="any"'} value="${esc(v)}" style="width:100%; margin-top:2px;"></label>`;
         document.getElementById('int-modal-box').innerHTML = `<h3 style="margin-bottom:10px;">⚙️ ตั้งค่าแผนเกษียณ</h3>
             ${f('ier-birth', 'วันเกิด', R.birth, 'date', '')}${f('ier-target', 'อยากเกษียณตอนอายุ', R.target)}${f('ier-life', 'คาดว่าจะอยู่ถึงอายุ', R.life)}${f('ier-spend', 'ใช้เดือนละ (THB, เงินวันนี้)', R.spend)}${f('ier-infl', 'เงินเฟ้อ % ต่อปี', R.infl)}${f('ier-mkt', 'กองทุน/ทอง โตปีละ %', R.mkt)}
-            <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">บำนาญรัฐ (ต่อเดือน ในเงินวันนี้ และอายุที่เริ่มได้)</div><div id="ier-pens">${R.pensions.map(iemPenRow).join('')}</div><button type="button" class="btn" style="background:var(--text-muted); margin-bottom:8px;" onclick="document.getElementById('ier-pens').insertAdjacentHTML('beforeend', iemPenRow())">＋ เพิ่มบำนาญ</button>
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">บำนาญรัฐ (จำนวนเงินในค่าเงินวันนี้ / อายุที่เริ่มได้ / ทุกเดือนหรือครั้งเดียว)</div><div id="ier-pens">${R.pensions.map(iemPenRow).join('')}</div><button type="button" class="btn" style="background:var(--text-muted); margin-bottom:8px;" onclick="document.getElementById('ier-pens').insertAdjacentHTML('beforeend', iemPenRow())">＋ เพิ่มบำนาญ</button>
             <div style="display:flex; gap:8px;"><button class="btn" onclick="intSaveRet()">บันทึก</button><button class="btn" style="background:var(--text-muted);" onclick="intCloseModal()">ยกเลิก</button></div>`;
         document.getElementById('int-modal').classList.add('active');
     }
     function intSaveRet() {
         const n = id => parseFloat(iemV(id)), b = iemV('ier-birth');
         if (!b || isNaN(n('ier-target')) || isNaN(n('ier-life')) || isNaN(n('ier-spend'))) { alert('กรอกวันเกิด อายุ และค่าใช้จ่ายให้ครบ'); return; }
-        const pens = [...document.querySelectorAll('#ier-pens .iem-p')].map(r => { const i = r.querySelectorAll('input'), c = r.querySelector('select').value; return { n: i[0].value.trim() || 'บำนาญ', amt: parseFloat(i[1].value) || 0, ccy: c, age: parseFloat(i[2].value) || 65 }; }).filter(p => p.amt > 0);
+        const pens = [...document.querySelectorAll('#ier-pens .iem-p')].map(r => { const i = r.querySelectorAll('input'), c = r.querySelector('select').value; return { n: i[0].value.trim() || 'บำนาญ', amt: parseFloat(i[1].value) || 0, ccy: c, age: parseFloat(i[2].value) || 65, kind: r.querySelector('.iem-kind').value }; }).filter(p => p.amt > 0);
         const d = intData(); d[ownerView === 'p' ? 'retP' : 'ret'] = { birth: b, target: n('ier-target'), life: n('ier-life'), spend: n('ier-spend'), infl: n('ier-infl') || 0, mkt: n('ier-mkt') || 0, pensions: pens };
         intSave(d); intCloseModal(); renderInterest();
     }
