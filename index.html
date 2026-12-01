@@ -670,7 +670,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b24';
+    const APP_BUILD = 'b25';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -2863,6 +2863,12 @@
         document.getElementById('group-transfers').style.display = tr ? 'block' : 'none';
         document.getElementById('split-toggle').style.display = tr ? 'none' : '';
         if (tr && SPLIT.tx.on) toggleSplit(false);
+        const cs = document.getElementById('tx-category');
+        if (cs && !tr && cs.dataset.kind !== type) {   // list the matching categories first when switching Expense / Income
+            const cur = cs.value, was = cs.dataset.kind, inc = incomeMains(), main = String(cur).split(' ► ')[0];
+            cs.innerHTML = catOptionsHtml(type); cs.dataset.kind = type;
+            if (cur && was && inc.has(main) === (type === 'Income') && [...cs.options].some(o => o.value === cur)) cs.value = cur; else if (!/^Edit/.test((document.getElementById('tx-modal-title') || {}).textContent || '')) cs.selectedIndex = 0;
+        }
     }
 
     function openTxModal(type, preSelectAcc = '', preSelectCur = defaultCurrency) {
@@ -2965,7 +2971,7 @@
         if (preSelectAcc) accSelect.value = cleanGarbageText(preSelectAcc);
 
         let catSelect = document.getElementById('tx-category');
-        catSelect.innerHTML = catOptionsHtml();
+        catSelect.innerHTML = catOptionsHtml(); catSelect.dataset.kind = '';
 
         let curSelect = document.getElementById('tx-currency');
         let curHtml = '';
@@ -3006,10 +3012,23 @@
         });
         if (changed) localStorage.setItem('wallet_categories_map', JSON.stringify(categoriesData));
     }
-    function catOptionsHtml() {
+    // Income categories = named like income, or used far more for money coming in than going out. Used to list the right ones first.
+    function incomeMains() {
+        const pos = {}, neg = {}, set = new Set();
+        transactions.forEach(t => {
+            if (t.transfers) return; const a = parseFloat(t.amount) || 0; if (!a) return;
+            const m = cleanGarbageText(String(t.category || '')).split(' ► ')[0].trim(); if (!m) return;
+            (a > 0 ? pos : neg)[m] = ((a > 0 ? pos : neg)[m] || 0) + 1;
+        });
+        for (const m in categoriesData) if (/salary|wage|income|invest|interest|dividend|sales?\b|welfare|refund|bonus|rebate|cashback|reimburs/i.test(m) || (pos[m] || 0) > 2 * (neg[m] || 0) && (pos[m] || 0) >= 3) set.add(m);
+        set.delete('Exclude'); set.delete('Adjustment');
+        return set;
+    }
+    function catOptionsHtml(type) {
         if (!categoriesData['Exclude']) categoriesData['Exclude'] = ['Other'];
-        let h = '';
-        for (let m in categoriesData) {
+        let h = '', mains = Object.keys(categoriesData);
+        if (type === 'Income' || type === 'Expense') { const inc = incomeMains(), want = type === 'Income'; mains = mains.filter(m => inc.has(m) === want).concat(mains.filter(m => inc.has(m) !== want)); }
+        for (const m of mains) {
             const subs = categoriesData[m] || [];
             if (!subs.length) { h += `<option value="${esc(m)}">${esc(m)}</option>`; continue; }
             h += `<optgroup label="${esc(m)}">` + subs.map(sc => `<option value="${esc(m)} ► ${esc(sc)}">${esc(m)} ➔ ${esc(sc)}</option>`).join('') + `</optgroup>`;
