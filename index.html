@@ -674,7 +674,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b29';
+    const APP_BUILD = 'b30';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -893,6 +893,14 @@
         }
         localStorage.setItem('wallet_sched_axa_v1', '1');
     }
+    // one-time: yearly premium for the FWD policy (last paid 13 Nov 2026, from Krungsri SPK)
+    if (localStorage.getItem('wallet_sched_fwd_v1') !== '1') {
+        if (!scheduleData.some(x => String(x.title || '').indexOf('FWD') >= 0)) {
+            scheduleData.push({ title: 'เบี้ยประกัน FWD (ถึง พ.ย. 2092)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'FWD Reclaim Recare', frequency: 'Yearly', startDate: '2027-11-13', endDate: '2092-11-13', amount: 6694, currency: 'THB' });
+            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+        }
+        localStorage.setItem('wallet_sched_fwd_v1', '1');
+    }
     // one-time: stop the ออมสิน ทิพย premium schedule after the 10th payment (28 Aug 2030)
     if (localStorage.getItem('wallet_sched_oms_v2') !== '1') {
         scheduleData.forEach(x => { if (String(x.title || '').indexOf('ออมสิน ทิพย') >= 0 && !x.endDate) x.endDate = '2030-08-28'; });
@@ -929,7 +937,7 @@
         { k: 'ins', a: 'Bangkok Life 10/1 2022', e: '2032-11-01', pay: [['2032-11-01', 50000, 'p']] },
         { k: 'ins', a: 'Bangkok Life 10/1 2023', e: '2033-11-02', pay: [['2033-11-02', 50000, 'p']] },
         { k: 'ins', a: 'อาคเนย์ 2021 10/1', e: '2031-11-02', pay: [['2031-11-02', 100000, 'p']] },
-        { k: 'ins', a: 'FWD Reclaim Recare' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', s: '2025-10-30', e: '2079-10-30', prem: { amt: 31120, n: 20 }, sv: [0,10000,32000,54000,78000,104000,133000,157000,182000,207000,234000,261000,288000,317000,346000,376000,406000,438000,471000,504000,516000,528000,540000,553000,565000,578000,591000,604000,617000,630000,643000,656000,669000,682000,695000,708000,721000,733000,746000,758000,771000,783000,796000,809000,823000,837000,852000,868000,885000,904000,924000,946000,971000,1000000], pay: [['2079-10-30', 1000000, 'p']], note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองโรคร้ายแรงถึงอายุ 85 · มีมูลค่าเวนคืนตามตาราง (ปีที่ 54 = 1,000,000) · ในแผนเกษียณนับแค่ทุน (เบี้ยที่จ่ายแล้ว) ไม่นับมูลค่าเวนคืน' },
+        { k: 'ins', a: 'FWD Reclaim Recare', s: '2025-11-13', e: '2093-11-13', endAge: 99, mat: 107300, prem: { amt: 6694, n: 68 }, sv: [0,400,1300,2200,3200,4300,5500,6500,7600,8600,9800,10900,12100,13300,14500,15800,17100,18500,19900,21300,22800,24300,25800,27400,29000,30700,32300,34100,35800,37600,39500,41300,43200,45100,47000,49000,50900,52900,54800,56700,58600,60500,62300,64100,65800,67500,69100,70700,72300,73800,75200,76600,78000,79300,80700,82000,83200,84500,85700,86900,88000,89100,90300,91600,93100,95000,97700,102000], pay: [['2093-11-13', 107300, 'p']], note: 'FWD ตลอดชีพ: ทุนเสียชีวิต 102,000 · เบี้ยหลัก 1,547/ปี (เบี้ยที่โอนจริง 6,694/ปี รวมสัญญาเพิ่มเติม) · จ่าย 68 ปี · ครบสัญญาอายุ 99 ได้ 107,300 · นับแค่ทุน ไม่นับมูลค่าเวนคืน' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', s: '2025-10-30', e: '2079-10-30', prem: { amt: 31120, n: 20 }, sv: [0,10000,32000,54000,78000,104000,133000,157000,182000,207000,234000,261000,288000,317000,346000,376000,406000,438000,471000,504000,516000,528000,540000,553000,565000,578000,591000,604000,617000,630000,643000,656000,669000,682000,695000,708000,721000,733000,746000,758000,771000,783000,796000,809000,823000,837000,852000,868000,885000,904000,924000,946000,971000,1000000], pay: [['2079-10-30', 1000000, 'p']], note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองโรคร้ายแรงถึงอายุ 85 · มีมูลค่าเวนคืนตามตาราง (ปีที่ 54 = 1,000,000) · ในแผนเกษียณนับแค่ทุน (เบี้ยที่จ่ายแล้ว) ไม่นับมูลค่าเวนคืน' },
         { k: 'lot', a: 'สลาก ธอส', e: '2030-07-06', m: ['2025-07-16', '2030-06-16', 110], pay: [['2030-07-06', 500000, 'p']] },
         { k: 'lot', a: 'GSB Salak', e: '2030-05-11', m: ['2025-05-16', '2030-03-16', 500], pay: [['2030-05-11', 1000000, 'p']] },
         { k: 'lot', a: 'GSB สลากออนไลน์' }, { k: 'lot', a: 'Digital Salak' },
@@ -1134,7 +1142,7 @@
         const rows = [['ชนิด', kind ? kind[1] : it.k], ['ดอกเบี้ย', it.r ? it.r + '% ต่อปี' + (it.t ? ' (tax ' + it.t + '%)' : '') : 'ไม่มี'], ['ครบกำหนด', it.e || 'ตลอดไป']];
         if (m.yearly) rows.push(['ประมาณ 12 เดือนข้างหน้า', intFmt(m.yearly) + ' THB']);
         if (it.prem) { const pd = Math.max(0, Math.round(m.info.thb / it.prem.amt)); rows.push(['เบี้ยประกัน', intFmt(it.prem.amt) + ' THB/ปี × ' + it.prem.n + ' ปี'], ['จ่ายแล้ว', pd + '/' + it.prem.n + ' งวด (เหลือ ' + Math.max(0, it.prem.n - pd) + ')']); }
-        if (it.sv) { const T = new Date(); T.setHours(0, 0, 0, 0); rows.push(['มูลค่าเวนคืนตอนนี้', intFmt(intSvAt(it, T)) + ' THB']); const bd = intParse(retCfg().birth); if (bd) { const d60 = new Date(bd.getFullYear() + 60, bd.getMonth(), bd.getDate()); rows.push(['เวนคืนตอนอายุ 60', intFmt(intSvAt(it, d60)) + ' THB'], ['ครบสัญญา (อายุ 85)', intFmt(it.sv[it.sv.length - 1]) + ' THB']); } }
+        if (it.sv) { const T = new Date(); T.setHours(0, 0, 0, 0); rows.push(['มูลค่าเวนคืนตอนนี้', intFmt(intSvAt(it, T)) + ' THB']); const bd = intParse(retCfg().birth); if (bd) { const d60 = new Date(bd.getFullYear() + 60, bd.getMonth(), bd.getDate()); rows.push(['เวนคืนตอนอายุ 60', intFmt(intSvAt(it, d60)) + ' THB'], ['ครบสัญญา (อายุ ' + (it.endAge || 85) + ')', intFmt(it.mat || it.sv[it.sv.length - 1]) + ' THB']); } }
         if (it.note) rows.push(['หมายเหตุ', it.note]);
         el.innerHTML = `<div class="card" style="margin-bottom:10px;"><h3 style="display:flex; justify-content:space-between;">💰 Interest<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenEdit(${jsArg(name)})">แก้ไข</button></h3>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span>${esc(String(r[1]))}</span></div>`).join('')}</div>`;
     }
