@@ -674,7 +674,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b28';
+    const APP_BUILD = 'b29';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -929,7 +929,7 @@
         { k: 'ins', a: 'Bangkok Life 10/1 2022', e: '2032-11-01', pay: [['2032-11-01', 50000, 'p']] },
         { k: 'ins', a: 'Bangkok Life 10/1 2023', e: '2033-11-02', pay: [['2033-11-02', 50000, 'p']] },
         { k: 'ins', a: 'อาคเนย์ 2021 10/1', e: '2031-11-02', pay: [['2031-11-02', 100000, 'p']] },
-        { k: 'ins', a: 'FWD Reclaim Recare' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', x: 1, s: '2025-10-30', e: '2079-10-30', prem: { amt: 31120, n: 20 }, sv: [0,10000,32000,54000,78000,104000,133000,157000,182000,207000,234000,261000,288000,317000,346000,376000,406000,438000,471000,504000,516000,528000,540000,553000,565000,578000,591000,604000,617000,630000,643000,656000,669000,682000,695000,708000,721000,733000,746000,758000,771000,783000,796000,809000,823000,837000,852000,868000,885000,904000,924000,946000,971000,1000000], pay: [['2079-10-30', 1000000, 'p']], note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองโรคร้ายแรงถึงอายุ 85 · มีมูลค่าเวนคืนตามตาราง (ปีที่ 54 = 1,000,000) · ยอดบัญชีใน Wallet ไม่นับเป็นทรัพย์สิน ใช้มูลค่าเวนคืนแทน' },
+        { k: 'ins', a: 'FWD Reclaim Recare' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', s: '2025-10-30', e: '2079-10-30', prem: { amt: 31120, n: 20 }, sv: [0,10000,32000,54000,78000,104000,133000,157000,182000,207000,234000,261000,288000,317000,346000,376000,406000,438000,471000,504000,516000,528000,540000,553000,565000,578000,591000,604000,617000,630000,643000,656000,669000,682000,695000,708000,721000,733000,746000,758000,771000,783000,796000,809000,823000,837000,852000,868000,885000,904000,924000,946000,971000,1000000], pay: [['2079-10-30', 1000000, 'p']], note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองโรคร้ายแรงถึงอายุ 85 · มีมูลค่าเวนคืนตามตาราง (ปีที่ 54 = 1,000,000) · ในแผนเกษียณนับแค่ทุน (เบี้ยที่จ่ายแล้ว) ไม่นับมูลค่าเวนคืน' },
         { k: 'lot', a: 'สลาก ธอส', e: '2030-07-06', m: ['2025-07-16', '2030-06-16', 110], pay: [['2030-07-06', 500000, 'p']] },
         { k: 'lot', a: 'GSB Salak', e: '2030-05-11', m: ['2025-05-16', '2030-03-16', 500], pay: [['2030-05-11', 1000000, 'p']] },
         { k: 'lot', a: 'GSB สลากออนไลน์' }, { k: 'lot', a: 'Digital Salak' },
@@ -1039,7 +1039,6 @@
     }
     function retHtml(M) {
         if (ownerView === 'all') return `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><p style="font-size:13px; color:var(--text-muted);">แผนเกษียณคิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบนเพื่อดู</p></div>`;
-        const svItems = M.items.filter(i => i.sv);
         M = Object.assign({}, M, { items: M.items.filter(i => !i.x) });   // protection-only policies are not money you will get back
         const RET = retCfg();
         const b = intParse(RET.birth), f = RET.infl / 100, S = RET.spend, today = M.today;
@@ -1047,11 +1046,7 @@
         const g = ep > 0 ? earn.reduce((a, x) => a + x.info.thb * x.r * (1 - (x.t || 0) / 100), 0) / ep / 100 : 0;
         const yearlyInt = M.items.reduce((a, x) => a + x.yearly, 0);
         const mkt = M.items.filter(x => x.k === 'fund' || x.k === 'gold').reduce((a, x) => a + x.info.thb, 0), rest = M.items.reduce((a, x) => a + x.info.thb, 0) - mkt;
-        const svExtra = y => svItems.reduce((a, it) => {   // surrender value then, minus the premiums still to be paid from other money
-            const d = new Date(today.getTime() + y * 31557600000), left = it.prem ? Math.max(0, it.prem.n - Math.round(it.info.thb / it.prem.amt)) : 0;
-            return a + intSvAt(it, d) - (it.prem ? Math.min(left, Math.ceil(y)) * it.prem.amt : 0);
-        }, 0);
-        const W = y => rest + mkt * Math.pow(1 + RET.mkt / 100, y) + yearlyInt * y + svExtra(y);
+        const W = y => rest + mkt * Math.pow(1 + RET.mkt / 100, y) + yearlyInt * y;
         const ageNow = (today - b) / 31557600000, mrr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1;
         const at = (m) => { const ageY = ageNow + m / 12, N = (RET.life - ageY) * 12; return N < 12 ? null : retCalc(W(m / 12), g, f, m, N, S, retPensionPV(ageY, RET.life, mrr)); };
         let early = null;
