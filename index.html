@@ -674,7 +674,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b26';
+    const APP_BUILD = 'b27';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -885,6 +885,14 @@
     }
     applyAccountRenames();
 
+    // one-time: yearly premium for the Krungthai Axa iShield 20/85 policy (31,120 x 20 years, first paid 30 Oct 2025)
+    if (localStorage.getItem('wallet_sched_axa_v1') !== '1') {
+        if (!scheduleData.some(x => String(x.title || '').indexOf('iShield') >= 0)) {
+            scheduleData.push({ title: 'เบี้ยประกัน Krungthai Axa iShield 20/85 (ถึง ต.ค. 2044)', account: 'Krungsri First Choice', type: 'Transfer', category: 'Transfer', transferTo: 'Krungthai Axa Hishield โรคร้ายแรง', frequency: 'Yearly', startDate: '2026-10-30', endDate: '2044-10-30', amount: 31120, currency: 'THB' });
+            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+        }
+        localStorage.setItem('wallet_sched_axa_v1', '1');
+    }
     // one-time: stop the ออมสิน ทิพย premium schedule after the 10th payment (28 Aug 2030)
     if (localStorage.getItem('wallet_sched_oms_v2') !== '1') {
         scheduleData.forEach(x => { if (String(x.title || '').indexOf('ออมสิน ทิพย') >= 0 && !x.endDate) x.endDate = '2030-08-28'; });
@@ -921,7 +929,7 @@
         { k: 'ins', a: 'Bangkok Life 10/1 2022', e: '2032-11-01', pay: [['2032-11-01', 50000, 'p']] },
         { k: 'ins', a: 'Bangkok Life 10/1 2023', e: '2033-11-02', pay: [['2033-11-02', 50000, 'p']] },
         { k: 'ins', a: 'อาคเนย์ 2021 10/1', e: '2031-11-02', pay: [['2031-11-02', 100000, 'p']] },
-        { k: 'ins', a: 'FWD Reclaim Recare' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง' },
+        { k: 'ins', a: 'FWD Reclaim Recare' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', x: 1, e: '2079-10-30', prem: { amt: 31120, n: 20 }, note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองถึงอายุ 85 · เป็นเงินคุ้มครอง ไม่ใช่เงินที่จะได้คืน (เคลมเมื่อเป็นโรคเท่านั้น)' },
         { k: 'lot', a: 'สลาก ธอส', e: '2030-07-06', m: ['2025-07-16', '2030-06-16', 110], pay: [['2030-07-06', 500000, 'p']] },
         { k: 'lot', a: 'GSB Salak', e: '2030-05-11', m: ['2025-05-16', '2030-03-16', 500], pay: [['2030-05-11', 1000000, 'p']] },
         { k: 'lot', a: 'GSB สลากออนไลน์' }, { k: 'lot', a: 'Digital Salak' },
@@ -1001,6 +1009,7 @@
         if (it.e) bits.push('ถึง ' + it.e);
         else if (it.k === 'dep' && it.r) bits.push('ตลอดไป');
         if (it.yearly) bits.push('~' + intFmt(it.yearly) + ' THB/ปี');
+        if (it.prem) { const pd = Math.max(0, Math.round(i.thb / it.prem.amt)); bits.push('จ่ายเบี้ยแล้ว ' + pd + '/' + it.prem.n + ' งวด'); }
         return `<div class="int-row" style="cursor:pointer;" onclick="goAccount(${jsArg(it.a)})"><span>${esc(it.a)}<span class="sub">${esc(bits.join(' · ') || (it.k === 'dep' ? 'ไม่มีดอกเบี้ย' : ''))}</span></span><span style="text-align:right;">${i.nat.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(i.main)} <span style="padding:2px 6px;" onclick="event.stopPropagation(); intOpenEdit(${jsArg(it.a)})">✏️</span></span></div>`;
     }
 
@@ -1022,6 +1031,7 @@
     }
     function retHtml(M) {
         if (ownerView === 'all') return `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><p style="font-size:13px; color:var(--text-muted);">แผนเกษียณคิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบนเพื่อดู</p></div>`;
+        M = Object.assign({}, M, { items: M.items.filter(i => !i.x) });   // protection-only policies are not money you will get back
         const RET = retCfg();
         const b = intParse(RET.birth), f = RET.infl / 100, S = RET.spend, today = M.today;
         const earn = M.items.filter(x => x.r && x.info.thb > 0), ep = earn.reduce((a, x) => a + x.info.thb, 0);
@@ -1051,7 +1061,7 @@
             const labs = M.months.map((v, i) => `<span>${mn[(M.today.getMonth() + i) % 12]}</span>`).join('');
             const ev = M.events.slice(0, 8).map(e => `<div class="int-row"><span>${esc(e.name)}<span class="sub">${intDate(e.d)} · ${esc(e.note)}</span></span><span style="font-weight:600; color:${e.kind === 'p' ? 'var(--text-muted)' : 'var(--success)'};">${intFmt(e.a)}</span></div>`).join('') || '<p style="color:var(--text-muted); font-size:13px;">ยังไม่มีรายการ</p>';
             const btns = INT_KINDS.map(([k, label, ic]) => {
-                const its = M.items.filter(x => x.k === k), tot = its.reduce((s, x) => s + x.info.thb, 0);
+                const its = M.items.filter(x => x.k === k), tot = its.filter(x => !x.x).reduce((s, x) => s + x.info.thb, 0);
                 return `<button class="int-btn" onclick="intSetView('${k}')"><span class="ic">${ic}</span><span>${label}<small>${its.length} รายการ · ${intFmt(tot)}</small></span></button>`;
             }).join('');
             root.innerHTML = `<h2>Interest</h2>
@@ -1067,7 +1077,7 @@
         its.forEach(it => { const g = accMainOf(it.a) || 'Others'; if (!gm[g]) { gm[g] = { g, items: [] }; groups.push(gm[g]); } gm[g].items.push(it); });
         let html = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><button class="btn" style="width:auto; background:var(--text-muted);" onclick="intSetView('')">← Interest</button><h2 style="margin:0; font-size:16px;">${kind[2]} ${kind[1]}</h2></div><button class="btn" style="background:var(--text-muted); margin-bottom:10px;" onclick="intOpenEdit('', '${intView}')">＋ เพิ่มรายการ</button>`;
         groups.forEach(g => {
-            const tot = g.items.reduce((s, x) => s + x.info.thb, 0);
+            const tot = g.items.filter(x => !x.x).reduce((s, x) => s + x.info.thb, 0);
             html += `<div class="card"><div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;"><b>${esc(g.g)}</b><span style="color:var(--text-muted);">${intFmt(tot)} THB</span></div>${g.items.map(intRowHtml).join('')}`;
             g.items.forEach(it => {
                 const h = getHold(it.a); if (!h || !h.length) return;
@@ -1115,6 +1125,8 @@
         const M = intModel(), m = M.items.find(x => x.a === name), kind = INT_KINDS.find(x => x[0] === it.k);
         const rows = [['ชนิด', kind ? kind[1] : it.k], ['ดอกเบี้ย', it.r ? it.r + '% ต่อปี' + (it.t ? ' (tax ' + it.t + '%)' : '') : 'ไม่มี'], ['ครบกำหนด', it.e || 'ตลอดไป']];
         if (m.yearly) rows.push(['ประมาณ 12 เดือนข้างหน้า', intFmt(m.yearly) + ' THB']);
+        if (it.prem) { const pd = Math.max(0, Math.round(m.info.thb / it.prem.amt)); rows.push(['เบี้ยประกัน', intFmt(it.prem.amt) + ' THB/ปี × ' + it.prem.n + ' ปี'], ['จ่ายแล้ว', pd + '/' + it.prem.n + ' งวด (เหลือ ' + Math.max(0, it.prem.n - pd) + ')']); }
+        if (it.note) rows.push(['หมายเหตุ', it.note]);
         el.innerHTML = `<div class="card" style="margin-bottom:10px;"><h3 style="display:flex; justify-content:space-between;">💰 Interest<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenEdit(${jsArg(name)})">แก้ไข</button></h3>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span>${esc(String(r[1]))}</span></div>`).join('')}</div>`;
     }
 
