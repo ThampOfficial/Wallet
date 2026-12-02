@@ -535,6 +535,10 @@
             <label for="sched-startdate">Start Date</label>
             <input type="date" id="sched-startdate">
         </div>
+        <div class="form-group">
+            <label for="sched-enddate">Last payment date (optional — the schedule stops after it)</label>
+            <input type="date" id="sched-enddate">
+        </div>
         <div class="form-group" style="display:flex; gap:8px;">
             <div style="flex:2;">
                 <label for="sched-amount">Amount</label>
@@ -670,7 +674,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b25';
+    const APP_BUILD = 'b26';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -881,10 +885,16 @@
     }
     applyAccountRenames();
 
+    // one-time: stop the ออมสิน ทิพย premium schedule after the 10th payment (28 Aug 2030)
+    if (localStorage.getItem('wallet_sched_oms_v2') !== '1') {
+        scheduleData.forEach(x => { if (String(x.title || '').indexOf('ออมสิน ทิพย') >= 0 && !x.endDate) x.endDate = '2030-08-28'; });
+        localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+        localStorage.setItem('wallet_sched_oms_v2', '1');
+    }
     // one-time: yearly premium for the ออมสิน ทิพย policy (10 premiums of 50,000; 6 paid, last one due in 2030), paid from Krungsri SPK like the last two
     if (localStorage.getItem('wallet_sched_oms_v1') !== '1') {
         if (!scheduleData.some(x => String(x.title || '').indexOf('ออมสิน ทิพย') >= 0)) {
-            scheduleData.push({ title: 'เบี้ยประกัน ออมสิน ทิพย (งวดสุดท้าย ส.ค. 2030)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'ออมสิน ทิพย 2021 15/10', frequency: 'Yearly', startDate: '2027-08-28', amount: 50000, currency: 'THB' });
+            scheduleData.push({ title: 'เบี้ยประกัน ออมสิน ทิพย (งวดสุดท้าย ส.ค. 2030)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'ออมสิน ทิพย 2021 15/10', frequency: 'Yearly', startDate: '2027-08-28', endDate: '2030-08-28', amount: 50000, currency: 'THB' });
             localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
         }
         localStorage.setItem('wallet_sched_oms_v1', '1');
@@ -2625,6 +2635,7 @@
         if (sTarget && sTarget.type === 'Transfer') transferSelect.value = sTarget.transferTo;
         document.getElementById('sched-freq').value = sTarget ? sTarget.frequency : 'Monthly';
         document.getElementById('sched-startdate').value = sTarget ? sTarget.startDate : localISO().slice(0,10);
+        document.getElementById('sched-enddate').value = sTarget && sTarget.endDate ? sTarget.endDate : '';
         document.getElementById('sched-amount').value = sTarget ? sTarget.amount : '';
         curSelect.value = sTarget ? (sTarget.currency || defaultCurrency) : defaultCurrency;
         if (sTarget && sTarget.splits && sTarget.splits.length > 1) toggleSplit(true, 'sched', sTarget.splits.map(x => ({ cat: x.cat, amt: x.amt })));
@@ -2665,6 +2676,8 @@
             category = splits[0].cat;
         }
         let schedObj = { title, account, type, category, transferTo, frequency, startDate, amount: amt, currency };
+        const endDate = document.getElementById('sched-enddate').value;
+        if (endDate) schedObj.endDate = endDate;
         if (splits) schedObj.splits = splits;
 
         if (editIdx >= 0) {
@@ -2730,7 +2743,16 @@
             alert('Payment recorded successfully!');
             return;
         }
-        s.startDate = d.toISOString().slice(0,10);
+        const nextISO = d.toISOString().slice(0,10);
+        if (s.endDate && nextISO > s.endDate) {   // that was the last payment
+            scheduleData.splice(idx, 1);
+            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
+            renderSchedules();
+            if (selectedAccount) openAccountDetail(selectedAccount);
+            alert('Last payment recorded — this schedule is finished.');
+            return;
+        }
+        s.startDate = nextISO;
         localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
         renderSchedules();
         if (selectedAccount) openAccountDetail(selectedAccount);
