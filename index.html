@@ -697,7 +697,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b33';
+    const APP_BUILD = 'b34';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -2872,12 +2872,13 @@
     function fcWho() { return ownerView === 'p' ? 'p' : 'me'; }
     function fcCfg() {
         let d = {}; try { d = JSON.parse(localStorage.getItem(FC_KEY) || '{}') || {}; } catch (e) {}
-        return Object.assign({ salary: 0, ccy: defaultCurrency, raise: 0, spend: '', infl: 0, ret: 3 }, d[fcWho()] || {});
+        const o = Object.assign({}, d[fcWho()] || {}); if (o.v !== 2) delete o.ret;   // v1 saves stored a fixed 3%; the default is now the plan's real return
+        return Object.assign({ salary: 0, ccy: defaultCurrency, raise: 0, spend: '', infl: 0, ret: '' }, o);
     }
     function fcSetField(k, v) {
         let d = {}; try { d = JSON.parse(localStorage.getItem(FC_KEY) || '{}') || {}; } catch (e) {}
         const c = Object.assign(fcCfg(), {}); c[k] = (k === 'ccy') ? v : (v === '' ? '' : (parseFloat(v) || 0));
-        d[fcWho()] = c; localStorage.setItem(FC_KEY, JSON.stringify(d)); renderForecast();
+        c.v = 2; d[fcWho()] = c; localStorage.setItem(FC_KEY, JSON.stringify(d)); renderForecast();
     }
     function fcBudgetMonthlyTHB() {
         let t = 0;
@@ -2890,10 +2891,13 @@
     }
     function fcModel() {
         const C = fcCfg(), RET = retCfg(), birth = intParse(RET.birth), today = new Date();
-        const g = C.ret / 100, f = RET.infl / 100, rm = Math.pow(1 + g, 1 / 12) - 1, mrr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1;
+        const plan = intModel().items.filter(i => !i.x), tot = plan.reduce((t, i) => t + i.info.thb, 0);
+        // what the money in the plan really earns: interest after tax, funds/gold at the growth rate, lottery/insurance 0
+        const auto = tot > 0 ? plan.reduce((t, i) => t + i.info.thb * ((i.k === 'fund' || i.k === 'gold') ? RET.mkt : (i.r ? i.r * (1 - (i.t || 0) / 100) : 0)), 0) / tot : 0;
+        const rate = C.ret === '' ? auto : C.ret, g = rate / 100, f = RET.infl / 100, rm = Math.pow(1 + g, 1 / 12) - 1, mrr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1;
         const sal = convertCurrency(C.salary, C.ccy, 'THB'), budget = fcBudgetMonthlyTHB();
         const spend = C.spend === '' ? budget : convertCurrency(C.spend, C.ccy, 'THB');
-        const W0 = intModel().items.filter(i => !i.x).reduce((t, i) => t + i.info.thb, 0), ageNow = (today - birth) / 31557600000, S = RET.spend;
+        const W0 = tot, ageNow = (today - birth) / 31557600000, S = RET.spend;
         const save = y => sal * Math.pow(1 + C.raise / 100, y) - spend * Math.pow(1 + C.infl / 100, y);
         const lastM = Math.max(12, Math.floor((RET.life - ageNow) * 12));
         // still working: wealth at each month
@@ -2921,7 +2925,7 @@
             }
             if ((m + 1) % 12 === 0) { const y = (m + 1) / 12; rows.push({ y, age: ageNow + y, w, real: w / Math.pow(1 + f, y), ph: m + 1 <= tm ? 'ทำงาน' : (out ? 'เงินหมด' : 'เกษียณ'), tm: !tmMarked && tm > 0 && m + 1 >= tm && (tmMarked = true) });  }
         }
-        return { C, RET, sal, spend, budget, save: save(0), W0, ageNow, rows, early, tm, S, g, f, lastM, atTarget };
+        return { C, RET, auto, rate, sal, spend, budget, save: save(0), W0, ageNow, rows, early, tm, S, g, f, lastM, atTarget };
     }
     function renderForecast() {
         const root = document.getElementById('forecast-root'); if (!root) return;
@@ -2943,14 +2947,14 @@
             <div class="card"><h3>ตั้งค่า</h3>
               <div style="display:grid; grid-template-columns:1.4fr 1fr; gap:8px;">${inp('salary', 'เงินเดือนที่ได้ต่อเดือน', C.salary || '', 'placeholder="0"')}<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">สกุล<select onchange="fcSetField('ccy', this.value)" style="width:100%; margin-top:2px;">${cur.map(c => `<option ${c === C.ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
               ${inp('spend', 'ใช้จ่ายต่อเดือน (สกุลเดียวกับเงินเดือน · ว่าง = ใช้ยอดรวม Budget ≈ ' + fm(M.budget) + ' THB)', C.spend, 'placeholder="ใช้ Budget"')}
-              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">${inp('raise', 'เงินเดือนขึ้น %/ปี', C.raise)}${inp('infl', 'ค่าใช้จ่ายขึ้น %/ปี', C.infl)}${inp('ret', 'ผลตอบแทนเงินออม %/ปี', C.ret)}</div></div>
+              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">${inp('raise', 'เงินเดือนขึ้น %/ปี', C.raise)}${inp('infl', 'ค่าใช้จ่ายขึ้น %/ปี', C.infl)}${inp('ret', 'ผลตอบแทน %/ปี (ว่าง = ตามรายการจริง ' + M.auto.toFixed(2) + '%)', C.ret, 'placeholder="' + M.auto.toFixed(2) + '"')}</div></div>
             <div class="card"><h3>ถ้าได้เท่านี้ทุกเดือน</h3>${sumRows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}</div>
             <div class="card"><h3 style="display:flex; justify-content:space-between;">🌴 Forecast เกษียณ<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3>
               <div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${M.early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${retRows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}
               <p style="font-size:11px; color:var(--text-muted); margin-top:8px;">เก็บเงินเดือนละ ${fm(M.save)} THB ต่อไปเรื่อยๆ จนเกษียณ แล้วใช้เดือนละ ${fm(M.S)} THB (เงินวันนี้ เงินเฟ้อ ${R.infl}%) หักบำนาญรัฐตามที่ตั้งไว้ · ประมาณการเท่านั้น</p></div>
             <div class="card"><h3>ทรัพย์สินตามอายุ (THB)</h3><canvas id="fc-chart" height="170"></canvas>
               <div style="overflow-x:auto; margin-top:8px;"><table><thead><tr><th>อายุ</th><th style="text-align:right;">เงินรวม</th><th style="text-align:right;">เงินวันนี้</th><th></th></tr></thead><tbody>${tbl}</tbody></table></div>
-              <p style="font-size:11px; color:var(--text-muted); margin-top:6px;">"เงินวันนี้" หักเงินเฟ้อ ${R.infl}% แล้ว · ผลตอบแทนเงินออมใช้ตัวเดียวกันทั้งก่อนและหลังเกษียณ</p></div>`;
+              <p style="font-size:11px; color:var(--text-muted); margin-top:6px;">"เงินวันนี้" หักเงินเฟ้อ ${R.infl}% แล้ว · ผลตอบแทน ${M.rate.toFixed(2)}%/ปี ใช้ตัวเดียวกันทั้งก่อนและหลังเกษียณ ${C.ret === '' ? '(เฉลี่ยจากดอกเบี้ยหลังภาษีของแต่ละรายการ + กองทุน/ทองโต ' + R.mkt + '%)' : '(ตั้งเอง)'}</p></div>`;
         if (typeof Chart !== 'undefined') {
             if (fcChart) fcChart.destroy();
             fcChart = new Chart(document.getElementById('fc-chart').getContext('2d'), { type: 'line', data: { labels: M.rows.map(r => Math.floor(r.age)), datasets: [{ label: 'เงินรวม', data: M.rows.map(r => Math.round(r.w)), borderColor: '#4f46e5', pointRadius: 0, tension: .2 }, { label: 'เงินวันนี้', data: M.rows.map(r => Math.round(r.real)), borderColor: '#10b981', pointRadius: 0, borderDash: [4, 3], tension: .2 }] }, options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: v => (v / 1e6).toFixed(0) + 'M' } } } } });
