@@ -232,6 +232,31 @@
                 <canvas id="budgetStackedBarChart"></canvas>
             </div>
         </div>
+        <div id="report-section" style="margin-top:22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h2 style="margin-bottom:0;">📈 Reports & Analytics</h2>
+            <select id="report-view-mode" onchange="initReportView()" style="width: auto; padding: 6px; font-size: 13px;">
+                <option value="monthly">รายเดือน (Monthly)</option>
+                <option value="yearly">รายปี (Yearly)</option>
+            </select>
+        </div>
+        
+        <div class="card" id="report-period-selector-card" style="display:flex; gap:8px; align-items:center;">
+            <label for="report-period-select" style="font-size:12px; color:var(--text-muted); margin:0;">เลือกช่วงเวลา:</label>
+            <select id="report-period-select" onchange="renderReportChart()" style="flex:1; padding:6px; font-size:13px;"></select>
+        </div>
+
+        <div class="card" style="text-align: center;">
+            <h3>Expense Breakdown</h3>
+            <div style="max-width: 300px; margin: 0 auto;">
+                <canvas id="expensePieChart"></canvas>
+            </div>
+        </div>
+        <div class="card">
+            <h3>Summary</h3>
+            <div id="report-summary-container"></div>
+        </div>
+    </div>
     </div>
 
     <!-- TAB 3: SCHEDULE -->
@@ -258,32 +283,8 @@
     <!-- TAB: INTEREST (read-only for now) -->
     <div id="tab-interest" class="tab-content"><div id="interest-root"></div></div>
 
-    <!-- TAB 4: REPORT -->
-    <div id="tab-report" class="tab-content">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-            <h2 style="margin-bottom:0;">Reports & Analytics</h2>
-            <select id="report-view-mode" onchange="initReportView()" style="width: auto; padding: 6px; font-size: 13px;">
-                <option value="monthly">รายเดือน (Monthly)</option>
-                <option value="yearly">รายปี (Yearly)</option>
-            </select>
-        </div>
-        
-        <div class="card" id="report-period-selector-card" style="display:flex; gap:8px; align-items:center;">
-            <label for="report-period-select" style="font-size:12px; color:var(--text-muted); margin:0;">เลือกช่วงเวลา:</label>
-            <select id="report-period-select" onchange="renderReportChart()" style="flex:1; padding:6px; font-size:13px;"></select>
-        </div>
-
-        <div class="card" style="text-align: center;">
-            <h3>Expense Breakdown</h3>
-            <div style="max-width: 300px; margin: 0 auto;">
-                <canvas id="expensePieChart"></canvas>
-            </div>
-        </div>
-        <div class="card">
-            <h3>Summary</h3>
-            <div id="report-summary-container"></div>
-        </div>
-    </div>
+    <!-- TAB: FORECAST -->
+    <div id="tab-forecast" class="tab-content"><div id="forecast-root"></div></div>
 
     <!-- TAB 5: SETTINGS -->
     <div id="tab-settings" class="tab-content">
@@ -343,7 +344,7 @@
     <div class="nav-item active" onclick="switchTab('accounts', this)"><div>💳</div>Accounts</div>
     <div class="nav-item" onclick="switchTab('budget', this)"><div>📊</div>Budget</div>
     <div class="nav-item" onclick="switchTab('schedule', this)"><div>📅</div>Schedule</div>
-    <div class="nav-item" onclick="switchTab('report', this)"><div>📈</div>Report</div>
+    <div class="nav-item" onclick="switchTab('forecast', this)"><div>🔮</div>Forecast</div>
     <div class="nav-item" onclick="switchTab('interest', this)"><div>💰</div>Interest</div>
     <div class="nav-item" onclick="switchTab('settings', this)"><div>⚙️</div>Settings</div>
 </div>
@@ -436,6 +437,7 @@
             </div>
         </div>
         <hr style="margin: 12px 0; border:0; border-top:1px solid var(--border);">
+        <input id="cat-search" type="search" placeholder="🔍 ค้นหาหมวด" oninput="catSearch(this.value)" style="width:100%; margin-bottom:8px;">
         <div id="categories-manage-container" style="max-height: 350px; overflow-y: auto;"></div>
         <div style="margin-top: 16px;"><button class="btn" onclick="closeCategoryManagerModal()">Close</button></div>
     </div>
@@ -546,6 +548,7 @@
         <div class="form-group">
             <label for="sched-freq">Frequency</label>
             <select id="sched-freq">
+                <option value="Weekly">รายสัปดาห์ (Weekly)</option>
                 <option value="Monthly">รายเดือน (Monthly)</option>
                 <option value="Yearly">รายปี (Yearly)</option>
                 <option value="One-time">ครั้งเดียว (One-time)</option>
@@ -676,7 +679,7 @@
     const withKey = obj => Object.assign({ key: API_KEY }, obj);
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
-    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners'];
+    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'];
     let settingsReady = false, applyingRemote = false, settingsPushTimer = null;
     const _rawSetItem = Storage.prototype.setItem;
     const isEmptyVal = v => v === null || v === undefined || ['', '{}', '[]', 'null'].includes(String(v).trim());
@@ -694,7 +697,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b31';
+    const APP_BUILD = 'b32';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -835,7 +838,7 @@
         return `<div style="display:flex; gap:6px; margin-bottom:10px;">${[['all', 'ทั้งครอบครัว'], ['me', 'เรา'], ['p', 'แฟน']].map(([v, l]) => `<button class="btn" style="flex:1; padding:6px; font-size:13px; ${ownerView === v ? '' : 'background:var(--text-muted);'}" onclick="setOwnerView('${v}')">${l}</button>`).join('')}</div>`;
     }
     function renderOwnerBars() { const e = document.getElementById('owner-bar-acc'); if (e) e.innerHTML = ownerBarHtml(); }
-    function setOwnerView(v) { ownerView = v; try { localStorage.setItem('wallet_owner_view', v); } catch (e) {} renderOwnerBars(); renderAccountsList(); renderInterest(); }
+    function setOwnerView(v) { ownerView = v; try { localStorage.setItem('wallet_owner_view', v); } catch (e) {} renderOwnerBars(); renderAccountsList(); renderInterest(); if (document.getElementById('tab-forecast').classList.contains('active')) renderForecast(); }
     function setOwner(key, v) {
         const o = ownersMap(); if (v === '') delete o[key]; else o[key] = v;
         localStorage.setItem('wallet_owners', JSON.stringify(o));
@@ -1250,6 +1253,7 @@
         const pens = [...document.querySelectorAll('#ier-pens .iem-p')].map(r => { const i = r.querySelectorAll('input'), c = r.querySelector('select').value; return { n: i[0].value.trim() || 'บำนาญ', amt: parseFloat(i[1].value) || 0, ccy: c, age: parseFloat(i[2].value) || 65, kind: r.querySelector('.iem-kind').value }; }).filter(p => p.amt > 0);
         const d = intData(); d[ownerView === 'p' ? 'retP' : 'ret'] = { birth: b, target: n('ier-target'), life: n('ier-life'), spend: n('ier-spend'), infl: n('ier-infl') || 0, mkt: n('ier-mkt') || 0, pensions: pens };
         intSave(d); intCloseModal(); renderInterest();
+        if (document.getElementById('tab-forecast').classList.contains('active')) renderForecast();
     }
     function accMainOf(acc) {
         const a = String(acc).toLowerCase();
@@ -1293,7 +1297,7 @@
     window.addEventListener('load', () => {
         if (typeof Chart === 'undefined') return;
         if (document.getElementById('tab-budget').classList.contains('active')) renderBudgetStackedBarChart();
-        if (document.getElementById('tab-report').classList.contains('active')) initReportView();
+        if (document.getElementById('tab-budget').classList.contains('active')) initReportView();
     });
 
     function toggleDarkMode(enabled) {
@@ -1324,11 +1328,12 @@
         document.getElementById('tab-' + tabId).classList.add('active');
         element.classList.add('active');
 
-        if (tabId === 'report') initReportView();
+        if (tabId === 'forecast') renderForecast();
         if (tabId === 'interest') renderInterest();
         if (tabId === 'budget') {
             renderBudgets();
             renderBudgetStackedBarChart();
+            initReportView();
         }
     }
 
@@ -1533,9 +1538,10 @@
                         if (document.getElementById('tab-budget').classList.contains('active')) {
                             renderBudgetStackedBarChart();
                         }
-                        if (document.getElementById('tab-report').classList.contains('active')) {
+                        if (document.getElementById('tab-budget').classList.contains('active')) {
                             initReportView();
                         }
+                        if (document.getElementById('tab-forecast').classList.contains('active')) renderForecast();
                     }
                 } catch (e) {
                     console.error("JSON parsing error:", e, text);
@@ -2040,21 +2046,26 @@
         container.innerHTML = html || 'No categories defined.';
     }
 
-    function openCategoryManagerModal() { renderCategoryManagerList(); document.getElementById('category-manager-modal').classList.add('active'); }
+    function openCategoryManagerModal() { catQuery = ''; const cq = document.getElementById('cat-search'); if (cq) cq.value = ''; renderCategoryManagerList(); document.getElementById('category-manager-modal').classList.add('active'); }
     function closeCategoryManagerModal() { document.getElementById('category-manager-modal').classList.remove('active'); renderCategoryPreview(); }
+    let catQuery = '';
+    function catSearch(q) { catQuery = String(q || '').trim().toLowerCase(); renderCategoryManagerList(); }
     function renderCategoryManagerList() {
         const container = document.getElementById('categories-manage-container');
         let html = '';
         for (let main in categoriesData) {
+            const mainHit = !catQuery || main.toLowerCase().includes(catQuery);
+            if (!mainHit && !categoriesData[main].some(x => String(x).toLowerCase().includes(catQuery))) continue;
             html += `<div style="margin-bottom:12px; border-bottom:1px solid var(--border); padding-bottom:8px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;"><strong>📂 ${esc(main)}</strong><button onclick="deleteMainCategory(${jsArg(main)})" style="background:none; border:none; color:var(--danger); cursor:pointer; font-size:12px;">Delete</button></div>
                 <div style="padding-left:12px; margin-top:6px;"><div style="display:flex; gap:6px; margin-bottom:6px;"><input type="text" id="sub-cat-input-${main}" placeholder="Add sub-category..." style="font-size:12px; padding:4px;"><button class="btn" style="width:auto; padding:4px 8px; font-size:12px;" onclick="addSubCategoryDirect(${jsArg(main)})">+ Sub</button></div>`;
             categoriesData[main].forEach((sub, idx) => {
+                if (!mainHit && !String(sub).toLowerCase().includes(catQuery)) return;
                 html += `<div style="display:flex; justify-content:space-between; font-size:12px; padding:2px 0;"><span>└─ ${esc(sub)}</span><button onclick="removeSubCategory(${jsArg(main)}, ${idx})" style="background:none; border:none; color:var(--danger); cursor:pointer;">[x]</button></div>`;
             });
             html += `</div></div>`;
         }
-        container.innerHTML = html;
+        container.innerHTML = html || '<p style="color:var(--text-muted); font-size:13px;">ไม่พบหมวดที่ค้นหา</p>';
     }
     function addMainCategory() {
         let val = document.getElementById('new-main-cat-input').value.trim();
@@ -2617,7 +2628,7 @@
         if (scheduleData.length === 0) { tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">No scheduled transactions</td></tr>`; return; }
         let html = '';
         const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-        const rankOf = s => { const nd = new Date(String(s.startDate).slice(0, 10) + 'T00:00:00'), now = new Date(), m = (nd.getFullYear() - now.getFullYear()) * 12 + nd.getMonth() - now.getMonth(); return nd < t0 ? 0 : (m <= 0 ? 1 : 2); };
+        const rankOf = s => { const nd = new Date(String(s.startDate).slice(0, 10) + 'T00:00:00'), now = new Date(), m = (nd.getFullYear() - now.getFullYear()) * 12 + nd.getMonth() - now.getMonth(); return nd < t0 ? 0 : ((s.frequency === 'Weekly' ? nd.getTime() === t0.getTime() : m <= 0) ? 1 : 2); };
         // overdue first, then due this month, paid ones at the bottom; earliest due date first inside each group
         const order = scheduleData.map((s, idx) => ({ s, idx })).sort((a, b) => rankOf(a.s) - rankOf(b.s) || String(a.s.startDate).localeCompare(String(b.s.startDate)));
         order.forEach(({ s, idx }) => {
@@ -2632,7 +2643,7 @@
             const monthsAhead = (nd.getFullYear() - now.getFullYear()) * 12 + nd.getMonth() - now.getMonth();
             let stColor, stText;
             if (nd < today0) { stColor = '#e53e3e'; stText = `⚠ Overdue — not paid (due ${s.startDate})`; }
-            else if (monthsAhead <= 0) { stColor = '#dd8b00'; stText = `● Not paid yet this month (due ${s.startDate})`; }
+            else if (s.frequency === 'Weekly' ? nd.getTime() === today0.getTime() : monthsAhead <= 0) { stColor = '#dd8b00'; stText = s.frequency === 'Weekly' ? `● Due today (${s.startDate})` : `● Not paid yet this month (due ${s.startDate})`; }
             else { stColor = '#16a36a'; stText = `✓ Paid — next due ${s.startDate}`; }
             html += `<tr style="box-shadow: inset 4px 0 0 ${stColor};">
                 <td style="padding-left:12px;"><strong>${esc(s.title)}</strong><br><span style="display:block; font-size:11px; font-weight:700; color:${stColor};">${stText}</span><br><small style="color:var(--text-muted);">${detail}</small></td>
@@ -2816,7 +2827,9 @@
         }
 
         let d = new Date(scheduleData[idx].startDate);
-        if (s.frequency === 'Monthly') {
+        if (s.frequency === 'Weekly') {
+            d.setUTCDate(d.getUTCDate() + 7);
+        } else if (s.frequency === 'Monthly') {
             d.setMonth(d.getMonth() + 1);
         } else if (s.frequency === 'Yearly') {
             d.setFullYear(d.getFullYear() + 1);
@@ -2850,6 +2863,107 @@
             scheduleData.splice(idx, 1); 
             localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData)); 
             renderSchedules(); 
+        }
+    }
+
+    /* ---- Forecast: keep earning the same salary, spend the budget, see wealth by age + retirement ---- */
+    const FC_KEY = 'wallet_forecast';
+    let fcChart = null;
+    function fcWho() { return ownerView === 'p' ? 'p' : 'me'; }
+    function fcCfg() {
+        let d = {}; try { d = JSON.parse(localStorage.getItem(FC_KEY) || '{}') || {}; } catch (e) {}
+        return Object.assign({ salary: 0, ccy: defaultCurrency, raise: 0, spend: '', infl: 0, ret: 3 }, d[fcWho()] || {});
+    }
+    function fcSetField(k, v) {
+        let d = {}; try { d = JSON.parse(localStorage.getItem(FC_KEY) || '{}') || {}; } catch (e) {}
+        const c = Object.assign(fcCfg(), {}); c[k] = (k === 'ccy') ? v : (v === '' ? '' : (parseFloat(v) || 0));
+        d[fcWho()] = c; localStorage.setItem(FC_KEY, JSON.stringify(d)); renderForecast();
+    }
+    function fcBudgetMonthlyTHB() {
+        let t = 0;
+        budgetData.forEach(b => {
+            const f = budgetFreq(b); if (!f.repeat) return;
+            const per = { month: 1, year: 1 / 12, week: 52 / 12, day: 365 / 12 }[f.unit] / f.every;
+            t += convertCurrency((parseFloat(b.amount) || 0) * per, b.currency || defaultCurrency, 'THB');
+        });
+        return t;
+    }
+    function fcNetWorthTHB() {
+        const bal = {};
+        transactions.forEach(t => {
+            const v = parseFloat(t.amount) || 0; if (!v) return;
+            const a = cleanGarbageText(String(t.account || '').trim()) || 'General'; if (!ownerOk(a) || !accCounts(a)) return;
+            const c = cleanGarbageText(String(t.currency || defaultCurrency).trim());
+            bal[c] = (bal[c] || 0) + v * viewShare(a);
+        });
+        return Object.keys(bal).reduce((s, c) => s + convertCurrency(bal[c], c, 'THB'), 0);
+    }
+    function fcModel() {
+        const C = fcCfg(), RET = retCfg(), birth = intParse(RET.birth), today = new Date();
+        const g = C.ret / 100, f = RET.infl / 100, rm = Math.pow(1 + g, 1 / 12) - 1, mrr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1;
+        const sal = convertCurrency(C.salary, C.ccy, 'THB'), budget = fcBudgetMonthlyTHB();
+        const spend = C.spend === '' ? budget : convertCurrency(C.spend, C.ccy, 'THB');
+        const W0 = fcNetWorthTHB(), ageNow = (today - birth) / 31557600000, S = RET.spend;
+        const save = y => sal * Math.pow(1 + C.raise / 100, y) - spend * Math.pow(1 + C.infl / 100, y);
+        const lastM = Math.max(12, Math.floor((RET.life - ageNow) * 12));
+        // still working: wealth at each month
+        const wk = [W0]; for (let m = 0; m < lastM; m++) wk.push(wk[m] * (1 + rm) + save(Math.floor(m / 12)));
+        // earliest age you could stop, using the wealth you will have by then
+        let early = null;
+        for (let m = 0; m <= lastM - 12; m++) {
+            const ageY = ageNow + m / 12, N = (RET.life - ageY) * 12; if (N < 12) break;
+            const c = retCalc(wk[m], g, f, m, N, S, retPensionPV(ageY, RET.life, mrr));
+            if (c.gap <= 0) { early = { m, c }; break; }
+        }
+        // table: work until the target age, then live on savings
+        const tm = Math.max(0, Math.round((RET.target - ageNow) * 12)), rows = [{ y: 0, age: ageNow, w: W0, real: W0, ph: 'ตอนนี้' }];
+        let w = W0, out = false, lumpDone = RET.pensions.map(() => false), atTarget = tm === 0 ? { w: W0, real: W0 } : null, tmMarked = false;
+        for (let m = 0; m < lastM; m++) {
+            if (m === tm && tm > 0) atTarget = { w, real: w / Math.pow(1 + f, m / 12) };
+            if (m < tm) w = w * (1 + rm) + save(Math.floor(m / 12));
+            else {
+                const ageM = ageNow + m / 12; w = w * (1 + rm) - S * Math.pow(1 + f, m / 12);
+                RET.pensions.forEach((p, i) => {
+                    const inc = convertCurrency(p.amt, p.ccy, 'THB') * Math.pow(1 + f, m / 12), start = Math.max(p.age, RET.target);
+                    if (ageM >= start) { if (p.kind === 'l') { if (!lumpDone[i]) { w += inc; lumpDone[i] = true; } } else w += inc; }
+                });
+                if (w < 0) { w = 0; out = true; }
+            }
+            if ((m + 1) % 12 === 0) { const y = (m + 1) / 12; rows.push({ y, age: ageNow + y, w, real: w / Math.pow(1 + f, y), ph: m + 1 <= tm ? 'ทำงาน' : (out ? 'เงินหมด' : 'เกษียณ'), tm: !tmMarked && tm > 0 && m + 1 >= tm && (tmMarked = true) });  }
+        }
+        return { C, RET, sal, spend, budget, save: save(0), W0, ageNow, rows, early, tm, S, g, f, lastM, atTarget };
+    }
+    function renderForecast() {
+        const root = document.getElementById('forecast-root'); if (!root) return;
+        const bar = ownerBarHtml();
+        if (ownerView === 'all') { root.innerHTML = `<h2>Forecast</h2>${bar}<div class="card"><p style="font-size:13px; color:var(--text-muted);">Forecast คิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบน (เงินเดือนของแต่ละคนจะแยกกัน)</p></div>`; return; }
+        const M = fcModel(), C = M.C, R = M.RET, fm = intFmt, cur = Object.keys(currenciesData);
+        const inp = (k, label, v, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input type="number" step="any" value="${esc(v)}" ${extra || ''} onchange="fcSetField('${k}', this.value)" style="width:100%; margin-top:2px;"></label>`;
+        const head = M.early ? (M.early.m === 0 ? 'เกษียณได้เลยตอนนี้' : `เกษียณได้ตอนอายุ ${Math.floor(Math.round((M.ageNow + M.early.m / 12) * 12) / 12)} ปี ${Math.round((M.ageNow + M.early.m / 12) * 12) % 12} เดือน`) : 'ยังไม่พอจนถึงอายุ ' + R.life;
+        const eD = M.early ? intDate(intAddMonths(new Date(), M.early.m)) : '-';
+        const atT = M.atTarget, lastRow = M.rows[M.rows.length - 1], out = M.rows.find(r => r.ph === 'เงินหมด');
+        const sumRows = [
+            ['เงินเดือน', fm(M.sal) + ' THB/เดือน'], ['ใช้จ่าย ' + (C.spend === '' ? '(รวม Budget)' : '(ที่ตั้งเอง)'), '-' + fm(M.spend) + ' THB/เดือน'],
+            ['เก็บได้', (M.save >= 0 ? '+' : '') + fm(M.save) + ' THB/เดือน · ' + (M.save >= 0 ? '+' : '') + fm(M.save * 12) + '/ปี'],
+            ['อัตราการออม', M.sal > 0 ? Math.round(M.save / M.sal * 100) + '% ของเงินเดือน' : '-'], ['ทรัพย์สินตอนนี้ (Net Worth)', fm(M.W0) + ' THB']];
+        const retRows = [['วันที่เกษียณได้เร็วสุด', eD], [`ถ้าเกษียณตอน ${R.target} ปี`, atT ? 'มี ' + fm(atT.w) + ' THB (เงินวันนี้ ' + fm(atT.real) + ')' : '-'],
+            ['ใช้เดือนละ (เงินวันนี้)', fm(M.S) + ' THB'], [`ตอนอายุ ${R.life}`, out ? 'เงินหมดตอนอายุ ' + Math.floor(out.age) : 'ยังเหลือ ' + fm(lastRow.w) + ' THB']];
+        const tbl = M.rows.map(r => `<tr${r.tm ? ' style="font-weight:700;"' : ''}><td>${r.y === 0 ? 'ตอนนี้ ' + M.ageNow.toFixed(1) : Math.floor(r.age)}</td><td style="text-align:right;">${fm(r.w)}</td><td style="text-align:right; color:var(--text-muted);">${fm(r.real)}</td><td style="font-size:11px; color:${r.ph === 'เงินหมด' ? 'var(--danger)' : 'var(--text-muted)'};">${r.tm ? '🌴 เกษียณ' : r.ph}</td></tr>`).join('');
+        root.innerHTML = `<h2>Forecast</h2>${bar}
+            <div class="card"><h3>ตั้งค่า</h3>
+              <div style="display:grid; grid-template-columns:1.4fr 1fr; gap:8px;">${inp('salary', 'เงินเดือนที่ได้ต่อเดือน', C.salary || '', 'placeholder="0"')}<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">สกุล<select onchange="fcSetField('ccy', this.value)" style="width:100%; margin-top:2px;">${cur.map(c => `<option ${c === C.ccy ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
+              ${inp('spend', 'ใช้จ่ายต่อเดือน (สกุลเดียวกับเงินเดือน · ว่าง = ใช้ยอดรวม Budget ≈ ' + fm(M.budget) + ' THB)', C.spend, 'placeholder="ใช้ Budget"')}
+              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">${inp('raise', 'เงินเดือนขึ้น %/ปี', C.raise)}${inp('infl', 'ค่าใช้จ่ายขึ้น %/ปี', C.infl)}${inp('ret', 'ผลตอบแทนเงินออม %/ปี', C.ret)}</div></div>
+            <div class="card"><h3>ถ้าได้เท่านี้ทุกเดือน</h3>${sumRows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}</div>
+            <div class="card"><h3 style="display:flex; justify-content:space-between;">🌴 Forecast เกษียณ<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenRet()">⚙️ ตั้งค่า</button></h3>
+              <div style="font-size:18px; font-weight:700; margin-bottom:6px; color:${M.early ? 'var(--success)' : 'var(--danger, #d33)'};">${head}</div>${retRows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span style="text-align:right;">${esc(r[1])}</span></div>`).join('')}
+              <p style="font-size:11px; color:var(--text-muted); margin-top:8px;">เก็บเงินเดือนละ ${fm(M.save)} THB ต่อไปเรื่อยๆ จนเกษียณ แล้วใช้เดือนละ ${fm(M.S)} THB (เงินวันนี้ เงินเฟ้อ ${R.infl}%) หักบำนาญรัฐตามที่ตั้งไว้ · ประมาณการเท่านั้น</p></div>
+            <div class="card"><h3>ทรัพย์สินตามอายุ (THB)</h3><canvas id="fc-chart" height="170"></canvas>
+              <div style="overflow-x:auto; margin-top:8px;"><table><thead><tr><th>อายุ</th><th style="text-align:right;">เงินรวม</th><th style="text-align:right;">เงินวันนี้</th><th></th></tr></thead><tbody>${tbl}</tbody></table></div>
+              <p style="font-size:11px; color:var(--text-muted); margin-top:6px;">"เงินวันนี้" หักเงินเฟ้อ ${R.infl}% แล้ว · ผลตอบแทนเงินออมใช้ตัวเดียวกันทั้งก่อนและหลังเกษียณ</p></div>`;
+        if (typeof Chart !== 'undefined') {
+            if (fcChart) fcChart.destroy();
+            fcChart = new Chart(document.getElementById('fc-chart').getContext('2d'), { type: 'line', data: { labels: M.rows.map(r => Math.floor(r.age)), datasets: [{ label: 'เงินรวม', data: M.rows.map(r => Math.round(r.w)), borderColor: '#4f46e5', pointRadius: 0, tension: .2 }, { label: 'เงินวันนี้', data: M.rows.map(r => Math.round(r.real)), borderColor: '#10b981', pointRadius: 0, borderDash: [4, 3], tension: .2 }] }, options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: v => (v / 1e6).toFixed(0) + 'M' } } } } });
         }
     }
 
@@ -2936,8 +3050,7 @@
         const ctx = document.getElementById('expensePieChart').getContext('2d');
         if (pieChartInstance) pieChartInstance.destroy();
 
-        if (typeof Chart === 'undefined') return;
-        pieChartInstance = new Chart(ctx, {
+        if (typeof Chart !== 'undefined') pieChartInstance = new Chart(ctx, {
             type: 'pie',
             data: {
                 labels: labels.length > 0 ? labels : ['No Data'],
