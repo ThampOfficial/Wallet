@@ -18,7 +18,7 @@ var QUERY = 'newer_than:3d (subject:"Authorization on your" OR subject:"Purchase
 
 function parseAlert_(subject, body) {
   var text = String(subject || '') + '\n' + String(body || '').replace(/\s+/g, ' ');
-  var m = text.match(/(Authorization|Purchase|Withdrawal)\s+of\s+(US)?\$\s?([\d,]+\.\d{2})\s+(?:at|on|to)\s+(.+?)\s*(?:;|\.\s|\s+call\s|\s+on\s+\d|\s+if\s|$)/i);
+  var m = text.match(/(Authorization|Purchase|Withdrawal)\s+of\s+(US)?\$\s?([\d,]+\.\d{2})\s+(?:at|on|to)\s+(.+?)\s*(?:;|\.\s|\s+call\s|\s+on\s+(?:\d|card|your|the|account)|\s+(?:card|account|visa|mastercard)\b|\s+if\s|$)/i);
   if (!m) return { error: 'no amount/merchant' };
   var account = null, re = /(?<!\d)(\d{4})(?!\d)/g, d;
   while ((d = re.exec(text)) !== null) if (CARDS[d[1]]) { account = CARDS[d[1]]; break; }
