@@ -697,7 +697,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b32';
+    const APP_BUILD = 'b33';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -2888,22 +2888,12 @@
         });
         return t;
     }
-    function fcNetWorthTHB() {
-        const bal = {};
-        transactions.forEach(t => {
-            const v = parseFloat(t.amount) || 0; if (!v) return;
-            const a = cleanGarbageText(String(t.account || '').trim()) || 'General'; if (!ownerOk(a) || !accCounts(a)) return;
-            const c = cleanGarbageText(String(t.currency || defaultCurrency).trim());
-            bal[c] = (bal[c] || 0) + v * viewShare(a);
-        });
-        return Object.keys(bal).reduce((s, c) => s + convertCurrency(bal[c], c, 'THB'), 0);
-    }
     function fcModel() {
         const C = fcCfg(), RET = retCfg(), birth = intParse(RET.birth), today = new Date();
         const g = C.ret / 100, f = RET.infl / 100, rm = Math.pow(1 + g, 1 / 12) - 1, mrr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1;
         const sal = convertCurrency(C.salary, C.ccy, 'THB'), budget = fcBudgetMonthlyTHB();
         const spend = C.spend === '' ? budget : convertCurrency(C.spend, C.ccy, 'THB');
-        const W0 = fcNetWorthTHB(), ageNow = (today - birth) / 31557600000, S = RET.spend;
+        const W0 = intModel().items.filter(i => !i.x).reduce((t, i) => t + i.info.thb, 0), ageNow = (today - birth) / 31557600000, S = RET.spend;
         const save = y => sal * Math.pow(1 + C.raise / 100, y) - spend * Math.pow(1 + C.infl / 100, y);
         const lastM = Math.max(12, Math.floor((RET.life - ageNow) * 12));
         // still working: wealth at each month
@@ -2945,7 +2935,7 @@
         const sumRows = [
             ['เงินเดือน', fm(M.sal) + ' THB/เดือน'], ['ใช้จ่าย ' + (C.spend === '' ? '(รวม Budget)' : '(ที่ตั้งเอง)'), '-' + fm(M.spend) + ' THB/เดือน'],
             ['เก็บได้', (M.save >= 0 ? '+' : '') + fm(M.save) + ' THB/เดือน · ' + (M.save >= 0 ? '+' : '') + fm(M.save * 12) + '/ปี'],
-            ['อัตราการออม', M.sal > 0 ? Math.round(M.save / M.sal * 100) + '% ของเงินเดือน' : '-'], ['ทรัพย์สินตอนนี้ (Net Worth)', fm(M.W0) + ' THB']];
+            ['อัตราการออม', M.sal > 0 ? Math.round(M.save / M.sal * 100) + '% ของเงินเดือน' : '-'], ['เงินในแผนเกษียณตอนนี้ (เหมือนหน้า Interest)', fm(M.W0) + ' THB']];
         const retRows = [['วันที่เกษียณได้เร็วสุด', eD], [`ถ้าเกษียณตอน ${R.target} ปี`, atT ? 'มี ' + fm(atT.w) + ' THB (เงินวันนี้ ' + fm(atT.real) + ')' : '-'],
             ['ใช้เดือนละ (เงินวันนี้)', fm(M.S) + ' THB'], [`ตอนอายุ ${R.life}`, out ? 'เงินหมดตอนอายุ ' + Math.floor(out.age) : 'ยังเหลือ ' + fm(lastRow.w) + ' THB']];
         const tbl = M.rows.map(r => `<tr${r.tm ? ' style="font-weight:700;"' : ''}><td>${r.y === 0 ? 'ตอนนี้ ' + M.ageNow.toFixed(1) : Math.floor(r.age)}</td><td style="text-align:right;">${fm(r.w)}</td><td style="text-align:right; color:var(--text-muted);">${fm(r.real)}</td><td style="font-size:11px; color:${r.ph === 'เงินหมด' ? 'var(--danger)' : 'var(--text-muted)'};">${r.tm ? '🌴 เกษียณ' : r.ph}</td></tr>`).join('');
