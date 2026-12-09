@@ -213,7 +213,7 @@ function schedFor_(S, P, ctx) {
     if (c.account && !partnerSees_(ctx, c.account)) c.account = "";
     if (c.transferTo && !partnerSees_(ctx, c.transferTo)) c.transferTo = "";
     return c;
-  }).concat(pb.map(function (x) { if (x) delete x.scope; return x; }));
+  }).concat(pb.map(function (x) { if (x && x.scope !== "her") delete x.scope; return x; }));
   return { v: JSON.stringify(items), ts: Math.max((S[SCH_KEY_] || {}).ts || 0, (P[SCH_KEY_] || {}).ts || 0) };
 }
 function subsFor_(ctx) {
@@ -226,7 +226,13 @@ function subsFor_(ctx) {
   return out;
 }
 function settingsFor_(role) {
-  if (role === "me") return readSettings_("S2");
+  if (role === "me") {
+    var base = readSettings_("S2"), PB = readBlob_("P2"), her = (jparse_((PB.data[SCH_KEY_] || {}).v, []) || []).filter(function (x) { return x && x.scope === "her"; });
+    if (!her.length) return base;
+    var bd = jparse_(base.json, {}) || {}, own = (jparse_((bd[SCH_KEY_] || {}).v, []) || []).filter(function (x) { return x && x.scope !== "her"; });
+    bd[SCH_KEY_] = { v: JSON.stringify(own.concat(her)), ts: Math.max((bd[SCH_KEY_] || {}).ts || 0, (PB.data[SCH_KEY_] || {}).ts || 0) };
+    return { ts: Math.max(base.ts || 0, PB.ts || 0), json: JSON.stringify(bd) };   // her schedules marked "ของแฟน" are shown to you read-only
+  }
   var ctx = ownerCtx_(), S = readBlob_("S2"), P = readBlob_("P2"), data = {};
   SHARED_KEYS_.forEach(function (k) { if (S.data[k]) data[k] = S.data[k]; });
   PERSONAL_KEYS_.forEach(function (k) { if (P.data[k]) data[k] = P.data[k]; });
@@ -276,7 +282,7 @@ function savePartnerSettings_(jsonStr) {
   if (xc && newer(schedFor_(S.data, P.data, ctx), xc)) {
     var sitems = jparse_(xc.v, []) || [], oldSch = jparse_((S.data[SCH_KEY_] || {}).v, []) || [];
     var sharedIn = [], personal = [], usedS = {}, mergedS = [];
-    sitems.forEach(function (b) { if (!b || typeof b !== "object") return; if (b.scope === "shared") sharedIn.push(b); else { delete b.scope; personal.push(b); } });
+    sitems.forEach(function (b) { if (!b || typeof b !== "object") return; if (b.scope === "shared") sharedIn.push(b); else { if (b.scope !== "her") delete b.scope; personal.push(b); } });   // "her" = hers, and you see it too
     oldSch.forEach(function (o) {
       if (!o) return;
       if (o.scope !== "shared") { mergedS.push(o); return; }   // yours stay as they are
@@ -323,6 +329,7 @@ function savePartnerSettings_(jsonStr) {
 function cleanAdminSettings_(jsonStr) {
   var d = jparse_(jsonStr, null); if (!d || typeof d !== "object") return jsonStr;
   var b = d[BUD_KEY_]; if (b && typeof b.v === "string") { var it = jparse_(b.v, null); if (Array.isArray(it)) { b.v = JSON.stringify(it.filter(function (x) { return x && x.scope !== "p"; })); } }
+  var sc = d[SCH_KEY_]; if (sc && typeof sc.v === "string") { var si = jparse_(sc.v, null); if (Array.isArray(si)) sc.v = JSON.stringify(si.filter(function (x) { return x && x.scope !== "her"; })); }   // hers live in her own store
   return JSON.stringify(d);
 }
 
