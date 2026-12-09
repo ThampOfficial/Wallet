@@ -710,7 +710,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b41';
+    const APP_BUILD = 'b42';
     let settingsMsg = '';
     const genId = () => (PARTNER ? 'pw' : 'w') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -768,6 +768,15 @@
                             needPush = true;
                         }
                     });
+                    if (!PARTNER && localStorage.getItem('wallet_groups_fix1') !== '1') {
+                        // one-time rebuild of the account groups (they were overwritten by a map with a single group): the MoneyWiz groups come back, any other group already there is kept
+                        let cur = {}; try { cur = JSON.parse(localStorage.getItem('wallet_subaccounts_map') || '{}') || {}; } catch (e) {}
+                        const seeded = new Set(); Object.keys(MW_GROUPS).forEach(m => MW_GROUPS[m].forEach(a => seeded.add(String(a).toLowerCase())));
+                        const next = JSON.parse(JSON.stringify(MW_GROUPS));
+                        Object.keys(cur).forEach(m => { if (next[m] !== undefined) return; const keep = (cur[m] || []).filter(a => !seeded.has(String(a).toLowerCase())); next[m] = keep; });
+                        _rawSetItem.call(localStorage, 'wallet_subaccounts_map', JSON.stringify(next)); kts.wallet_subaccounts_map = Date.now();
+                        _rawSetItem.call(localStorage, 'wallet_groups_fix1', '1'); applied = true;
+                    }
                     if (!PARTNER && applied === false && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && (!remote.wallet_subaccounts_map || isEmptyVal(remote.wallet_subaccounts_map.v))) {
                         // groups are gone everywhere: put the starter groups back (and upload them) so accounts are not all "Unassigned"
                         _rawSetItem.call(localStorage, 'wallet_subaccounts_map', JSON.stringify(MW_GROUPS)); kts.wallet_subaccounts_map = Date.now(); applied = true;
