@@ -159,7 +159,11 @@ function mainOf_(ctx, acc) {
   return null;
 }
 function ownerOfAcc_(ctx, acc) { var m = mainOf_(ctx, acc); return ctx.owners["S:" + acc] || (m && ctx.owners["M:" + m]) || "me"; }
-function partnerSees_(ctx, acc) { var o = ownerOfAcc_(ctx, acc); return o === "p" || /^x:/.test(o); }
+// "g" = yours, lent to her (a card she also uses): she can add to it and sees only the rows she added herself (ids start with PID_).
+var PID_ = "pw";
+function partnerSees_(ctx, acc) { var o = ownerOfAcc_(ctx, acc); return o === "p" || o === "g" || /^x:/.test(o); }
+function isGuest_(ctx, acc) { return ownerOfAcc_(ctx, acc) === "g"; }
+function herId_(id) { return String(id || "").indexOf(PID_) === 0; }
 function knownAccount_(ctx, acc) { return !!(mainOf_(ctx, acc) || ctx.owners["S:" + acc] || ctx.owners["M:" + acc]); }
 function accountInSheet_(name) {
   var sheet = getSheet_(), last = sheet.getLastRow(), n = String(name).toLowerCase();
@@ -174,7 +178,9 @@ function partnerTransactions_(all) {
   var ctx = ownerCtx_(), vis = {}, out = [], agg = {};
   all.forEach(function (t) {
     var a = t.account; if (!(a in vis)) vis[a] = partnerSees_(ctx, a);
-    if (vis[a]) {
+    if (vis[a] && isGuest_(ctx, a) && !herId_(t.id)) {   // your own row on a card she shares: only the masked daily total
+      if (t.transfers || !(t.amount < 0) || /^exclude/i.test(t.category || "")) return;
+    } else if (vis[a]) {
       if (t.transfers) {   // her side of a transfer to/from you: keep the row, hide the name of your account
         if (!(t.transfers in vis)) vis[t.transfers] = partnerSees_(ctx, t.transfers);
         if (!vis[t.transfers]) { t = JSON.parse(JSON.stringify(t)); t.transfers = "(อีกฝั่ง)"; }
@@ -228,7 +234,7 @@ function settingsFor_(role) {
   data[SCH_KEY_] = schedFor_(S.data, P.data, ctx);
   if (S.data[SUB_KEY_]) data[SUB_KEY_] = { v: JSON.stringify(subsFor_(ctx)), ts: S.data[SUB_KEY_].ts };
   var ow = {};   // her accounts and the shared splits (x:60 = 60% yours, 40% hers); never the tags of your own accounts
-  Object.keys(ctx.owners).forEach(function (k) { var v = ctx.owners[k]; if (v === "p" || /^x:/.test(v)) ow[k] = v; });
+  Object.keys(ctx.owners).forEach(function (k) { var v = ctx.owners[k]; if (v === "p" || v === "g" || /^x:/.test(v)) ow[k] = v; });
   if (S.data[OWN_KEY_]) data[OWN_KEY_] = { v: JSON.stringify(ow), ts: S.data[OWN_KEY_].ts };
   return { ts: Math.max(S.ts, P.ts), json: JSON.stringify(data) };
 }
@@ -523,7 +529,10 @@ function doPost(e) {
         var ids = dsheet.getRange(2, 11, dlast - 1, 1).getValues();
         for (var q = ids.length - 1; q >= 0; q--) {
           if (String(ids[q][0]).trim() === delId) {
-            if (role === "p" && !partnerSees_(ownerCtx_(), String(dsheet.getRange(q + 2, 3).getValue()).trim())) return json_({ status: "error", message: "not allowed" });
+            if (role === "p") {
+              var dctx = ownerCtx_(), dacc = String(dsheet.getRange(q + 2, 3).getValue()).trim();
+              if (!partnerSees_(dctx, dacc) || (isGuest_(dctx, dacc) && !herId_(delId))) return json_({ status: "error", message: "not allowed" });
+            }
             dsheet.deleteRow(q + 2); break;
           }
         }
@@ -556,6 +565,7 @@ function doPost(e) {
       var pctx = ownerCtx_(), pacc = textField_(data.account, 120).trim();
       if (!pacc) return json_({ status: "error", message: "not allowed" });
       if (knownAccount_(pctx, pacc) ? !partnerSees_(pctx, pacc) : accountInSheet_(pacc)) return json_({ status: "error", message: "not allowed" });
+      if (isGuest_(pctx, pacc) && !herId_(data.id)) return json_({ status: "error", message: "not allowed" });   // a card of yours she shares: only her own rows
       if (!knownAccount_(pctx, pacc)) {
         var sb = readBlob_("S2"); pctx.owners["S:" + pacc] = "p";
         sb.data[OWN_KEY_] = { v: JSON.stringify(pctx.owners), ts: Date.now() }; writeBlob_("S2", sb.data);
