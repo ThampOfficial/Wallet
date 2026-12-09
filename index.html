@@ -460,6 +460,7 @@
         <div class="mw-card">
             <div class="mw-row"><span class="mw-ic">🅰</span><input type="text" id="budget-title" placeholder="Budget name" maxlength="60"></div>
             <div class="mw-row"><span class="mw-ic">±</span><input type="number" id="budget-amount" step="0.01" placeholder="0.00" style="flex:1;"><select id="budget-currency" style="width:auto; color:var(--text-muted);"></select></div>
+            <div class="mw-row"><span class="mw-ic">👥</span><select id="budget-scope" style="flex:1;"><option value="">งบร่วม (นับรายจ่ายของทั้งสองคน)</option><option value="SELF">งบส่วนตัว (นับเฉพาะของเรา เห็นคนเดียว)</option></select></div>
             <div class="mw-row"><span class="mw-ic">🗂</span><input type="text" id="budget-group" list="budget-group-list" placeholder="Put in Group" maxlength="40"><datalist id="budget-group-list"></datalist></div>
         </div>
 
@@ -678,6 +679,13 @@
 
     let API_KEY = localStorage.getItem('wallet_api_key') || '';
     const withKey = obj => Object.assign({ key: API_KEY }, obj);
+    // the script tells this device which key it holds: 'me' (everything) or 'p' (partner: only her accounts, shared budgets)
+    const ROLE = localStorage.getItem('wallet_role') || 'me', PARTNER = ROLE === 'p';
+    function applyRole(r) {
+        if (r === ROLE) return;
+        ['wallet_offline_transactions', 'wallet_masked_tx', 'wallet_outbox', 'wallet_settings_kts', 'wallet_seed_vals', 'wallet_owner_view', 'wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast', 'wallet_retire_v1', 'wallet_mw_seed', 'wallet_rates_v3'].forEach(k => localStorage.removeItem(k));
+        localStorage.setItem('wallet_role', r); location.reload();
+    }
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
     const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'];
@@ -698,7 +706,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b35';
+    const APP_BUILD = 'b36';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -735,6 +743,7 @@
         fetch(base + (base.includes('?') ? '&' : '?') + 'settings=1', { redirect: 'follow' })
             .then(r => r.json())
             .then(d => {
+                if (d && d.role && d.role !== ROLE) { applyRole(d.role); return; }
                 if (!d || d.status === 'error' || !d.settings) { settingsMsg = 'Settings sync OFF: paste the new Code.gs and redeploy'; setSyncStatus('Synced'); return; }   // old script or error: leave everything alone
                 let remote = {};
                 try { remote = d.settings.json ? JSON.parse(d.settings.json) : {}; } catch (e) { return; }
@@ -765,14 +774,15 @@
 
 
     let transactions = JSON.parse(localStorage.getItem('wallet_offline_transactions')) || [];
+    let maskedTx = JSON.parse(localStorage.getItem('wallet_masked_tx') || '[]') || [];   // partner only: the other person's expenses as daily totals, used by shared budgets
     let selectedAccount = null;
     let pieChartInstance = null;
     let stackedChartInstance = null;
 
-    let subAccountsData = JSON.parse(localStorage.getItem('wallet_subaccounts_map')) || {
+    let subAccountsData = JSON.parse(localStorage.getItem('wallet_subaccounts_map')) || (PARTNER ? {} : {
         "SCOTIA": ["Scotia POM", "Momentum master", "Momentum Visa", "Scotia Saving", "iTrade"],
         "Wealth Simple": ["Cash", "TFSA"]
-    };
+    });
 
     let categoriesData = JSON.parse(localStorage.getItem('wallet_categories_map')) || {
         "Shopping": ["Clothes", "Technology", "Gifts"],
@@ -795,6 +805,7 @@
 
     // ---- one-time setup: account groups copied from the user's MoneyWiz, plus the CAD budget ----
     const MW_GROUPS = {"Cash": ["Sold", "CAD Cash"], "Scotia": ["Scotia POM", "Scotia Saving", "Momentum Visa", "Momentum master", "ExtraCad", "iTrade"], "Wealth Simple": ["Pom", "Flight Ticket", "Vacation", "Exam 19000", "TFSA", "FHSA Home", "RRSP", "Non-registered"], "Wealth One": ["GIC 5 Years", "Saving 0001"], "Canada": ["Youtrip CAD", "Thai"], "Credit Cards": ["Krungsri First Choice", "Krungsri Now", "Citi Rewards", "UOB Tmrw", "SCB M", "Homepro", "Oce Siam"], "Krungsri Online": ["Krungsri SPK", "Krungsri kept", "Kept PP"], "Kasikornbank": ["Kbank CPK", "Kbank CTW", "K Bank Pomearn", "Kasikorn 1.5%for Trip", "Youtrip", "Second Hand", "PomFern"], "Siam Commercial Bank (Thailand)": ["Siam Commercial Bank (Thailand) - xxxx1538", "SCB 1.5%"], "KRUNGTHAI BANK (Thailand)": ["Krungthai CPK", "Travel Card"], "ประกัน": ["ออมสิน ทิพย 2021 15/10", "อาคเนย์ 2021 10/1", "Bangkok Life 10/1 2022", "Bangkok Life 10/1 2023", "FWD Reclaim Recare", "Krungthai Axa Hishield โรคร้ายแรง"], "GSB": ["GSB CTW", "GSB สลากออนไลน์"], "TTB": ["ME SAVE 8170 1.5%", "Saving"], "Foreign Currency": ["Mom Safe", "Yen Cash", "MUFG japan", "USD Cash", "AUD Cash", "HK Cash", "Euro Cash"], "Fund": ["Provident Fund SCB", "เป๋าตัง ออมทอง", "Finnomena", "หุ้นกู้/ จบแล้ว ไทยบุรี แม่ให้400k", "Alstom Stock", "เป๋าตัง สบม พันธบัตร", "Binance", "Dime", "Fundii / Odinii"], "From Mom": ["BBl Stock", "Digital Salak", "Egat  SC 2.7%", "GSB Salak", "Krungsri Mutual Fund", "พันธบัตร รุ่นออมอุ่นใจ 7ปี", "สลาก ธอส", "ออมทรัพย์มีแต่ได้ XXX966838X", "KMyfund", "พันธบัตรออมทรัพย์ 3.4% กรุงไทย", "พันธบัตรออมทรัพย์ 3.4% กสิกร", "SCG หุ้น", "หุ้นกู้ True 25"], "GH Bank": ["ธอส"], "UOB": ["Tmrw", "UOB SG"], "CIMB": ["CIMB 1.88%", "CIMB Chill D Max 2.88%"], "Alpha Saving": ["Alpha 2% 500k"], "From Dad": ["ประกัน Alliance 2024 2/10"], "Trade": ["PI", "GMI ZAB 10000$", "GMI Currency 1000$ 2990", "Joynavee 52400$", "Atfx", "Zab"], "Trade Done": ["❌❌Exness 1st EA 4999 10000$", "VT Market  9425€", "🥲FLT 5000$", "❌❌ Forex Winpen Infinox $10000", "❌❌Zfx fx S 15000$", "❌ Roboforex - K Mai 20000$", "❌Robo Master 10000$", "❌VT fxfather", "❌Fullerton EA Hawk 4415$ 5390", "❌❌IC Market", "❌❌ FLT RBK 9500$", "Fullerton 8800$", "Maxtrarich Baby 20,000$", "Robo Mai New", "Roboforex Nong 10500$"], "Lend": ["AI"], "Obsoleted": ["extra", "Fern", "Thai Cash"], "LH Bank": ["LHB You"]};
+    if (PARTNER) ['wallet_mw_seed', 'wallet_rates_v3', 'wallet_sched_axa_v1', 'wallet_sched_fwd_v1', 'wallet_sched_oms_v1', 'wallet_sched_oms_v2'].forEach(k => localStorage.setItem(k, '1'));   // your starter data never goes onto her device
     if (localStorage.getItem('wallet_mw_seed') !== '1') {
         const seededKeys = ['wallet_subaccounts_map', 'wallet_currencies_map'];
         subAccountsData = MW_GROUPS;
@@ -826,20 +837,21 @@
     let accountFlags = JSON.parse(localStorage.getItem('wallet_acc_flags')) || {};
     // ---- owner of each account: 'me' (default) or 'p' (partner). Sub-account setting wins, otherwise the group's. ----
     function ownersMap() { try { return JSON.parse(localStorage.getItem('wallet_owners') || '{}') || {}; } catch (e) { return {}; } }
-    function ownerOf(acc) { const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || 'me'; }
+    function ownerOf(acc) { if (PARTNER) return 'p'; const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || 'me'; }
     // share of this account that belongs to `who` ('me' | 'p'); 'x:60' = shared, 60% mine and 40% partner's
     function ownerShare(acc, who) {
         const v = ownerOf(acc), m = /^x:(\d+(?:\.\d+)?)$/.exec(v), me = m ? Math.min(100, +m[1]) / 100 : (v === 'p' ? 0 : 1);
         return who === 'me' ? me : 1 - me;
     }
     const viewShare = acc => ownerView === 'all' ? 1 : ownerShare(acc, ownerView);
-    let ownerView = localStorage.getItem('wallet_owner_view') || 'all';
+    let ownerView = PARTNER ? 'p' : (localStorage.getItem('wallet_owner_view') || 'all');
     const ownerOk = acc => ownerView === 'all' || ownerShare(acc, ownerView) > 0;
     function ownerBarHtml() {
+        if (PARTNER) return '';
         return `<div style="display:flex; gap:6px; margin-bottom:10px;">${[['all', 'ทั้งครอบครัว'], ['me', 'เรา'], ['p', 'แฟน']].map(([v, l]) => `<button class="btn" style="flex:1; padding:6px; font-size:13px; ${ownerView === v ? '' : 'background:var(--text-muted);'}" onclick="setOwnerView('${v}')">${l}</button>`).join('')}</div>`;
     }
     function renderOwnerBars() { const e = document.getElementById('owner-bar-acc'); if (e) e.innerHTML = ownerBarHtml(); }
-    function setOwnerView(v) { ownerView = v; try { localStorage.setItem('wallet_owner_view', v); } catch (e) {} renderOwnerBars(); renderAccountsList(); renderInterest(); if (document.getElementById('tab-forecast').classList.contains('active')) renderForecast(); }
+    function setOwnerView(v) { if (PARTNER) return; ownerView = v; try { localStorage.setItem('wallet_owner_view', v); } catch (e) {} renderOwnerBars(); renderAccountsList(); renderInterest(); if (document.getElementById('tab-forecast').classList.contains('active')) renderForecast(); }
     function setOwner(key, v) {
         const o = ownersMap(); if (v === '') delete o[key]; else o[key] = v;
         localStorage.setItem('wallet_owners', JSON.stringify(o));
@@ -858,6 +870,7 @@
         setOwner(key, v);
     }
     function ownerSel(key, withInherit) {
+        if (PARTNER) return '';
         const v = ownersMap()[key] || '', x = /^x:(\d+(?:\.\d+)?)$/.exec(v);
         return `<select onchange="ownerChange(${jsArg(key)}, this)" style="font-size:11px; padding:2px 4px; width:auto;">${withInherit ? `<option value="" ${v === '' ? 'selected' : ''}>เจ้าของ: ตามกลุ่ม</option>` : ''}<option value="me" ${v === 'me' || (!withInherit && v === '') ? 'selected' : ''}>เจ้าของ: เรา</option><option value="p" ${v === 'p' ? 'selected' : ''}>เจ้าของ: แฟน</option><option value="x" ${x ? 'selected' : ''}>${x ? 'ร่วมกัน: เรา ' + x[1] + '% / แฟน ' + (100 - x[1]) + '%' : 'ร่วมกัน (แบ่ง %)'}</option></select>`;
     }
@@ -970,12 +983,13 @@
         { k: 'gold', a: 'เป๋าตัง ออมทอง' }
     ];
     // per-holding detail from the interest notebook (prices as of 2 Nov 2026)
-    const INT_HOLD_SEED = {
+    const INT_SEED = PARTNER ? [] : INTEREST_SEED;
+    const INT_HOLD_SEED = PARTNER ? {} : {
         'Dime': [['GOOGL', 16.3254416, 278.99], ['O', 55.614917, 57.58], ['NVDA', 15.0928401, 202.06], ['AMZN', 9.7242192, 245.63], ['MSFT', 4.326972, 507.12], ['MTS-GOLD (1 oz)', 0.3951, 3945.4]],
         'iTrade': [['CA', 50, 27.2], ['JEPQ', 50, 27.2], ['RY', 8, 53.87], ['XEQT', 20, 44.69], ['ZSP', 5, 115.6]],
         'เป๋าตัง ออมทอง': [['ทอง 99.99% (1 oz)', 1, 3883.27], ['ทอง 96.5% (1 BG)', 1, 1835.29]]
     };
-    const INT_HOLD_CCY_SEED = { 'Dime': 'USD', 'iTrade': 'CAD', 'เป๋าตัง ออมทอง': 'USD' };
+    const INT_HOLD_CCY_SEED = PARTNER ? {} : { 'Dime': 'USD', 'iTrade': 'CAD', 'เป๋าตัง ออมทอง': 'USD' };
     const INT_KINDS = [['dep', 'เงินฝาก', '🏦'], ['bond', 'หุ้นกู้', '📄'], ['govt', 'พันธบัตร', '🏛️'], ['ins', 'ประกัน', '🛡️'], ['lot', 'สลาก', '🎟️'], ['fund', 'กองทุน / หุ้น', '📈'], ['gold', 'ทอง', '🪙']];
     let intView = '';   // '' = home, otherwise a kind
 
@@ -1180,7 +1194,7 @@
     function intSave(d) { localStorage.setItem(INT_KEY, JSON.stringify(d)); }
     function getInterest() {
         const d = intData();
-        return INTEREST_SEED.filter(x => !d.del.includes(x.a)).map(x => d.ov[x.a] ? Object.assign({}, x, d.ov[x.a]) : x).concat(d.add.filter(x => !d.del.includes(x.a)));
+        return INT_SEED.filter(x => !d.del.includes(x.a)).map(x => d.ov[x.a] ? Object.assign({}, x, d.ov[x.a]) : x).concat(d.add.filter(x => !d.del.includes(x.a)));
     }
     function getHold(n) { const d = intData(); return d.hold[n] !== undefined ? d.hold[n] : INT_HOLD_SEED[n]; }
     function getHoldCcy(n) { const d = intData(); return d.holdCcy[n] || INT_HOLD_CCY_SEED[n] || 'THB'; }
@@ -1217,7 +1231,7 @@
         const name = iemV('iem-name').trim(); if (!name) { alert('ใส่ชื่อบัญชี'); return; }
         const k = iemV('iem-k'), fields = { k, r: iemNum('iem-r'), t: iemNum('iem-t') || 0, cf: iemNum('iem-cf'), s: iemV('iem-s') || null, e: iemV('iem-e') || null };
         if (k === 'ins' || k === 'lot') { fields.r = null; }
-        const d = intData(), inSeed = INTEREST_SEED.some(x => x.a === name), ai = d.add.findIndex(x => x.a === name);
+        const d = intData(), inSeed = INT_SEED.some(x => x.a === name), ai = d.add.findIndex(x => x.a === name);
         d.del = d.del.filter(x => x !== name);
         if (inSeed) d.ov[name] = Object.assign(d.ov[name] || {}, fields);
         else if (ai >= 0) Object.assign(d.add[ai], fields); else d.add.push(Object.assign({ a: name }, fields));
@@ -1232,7 +1246,7 @@
         if (!confirm('ลบ "' + name + '" ออกจากหน้า Interest?')) return;
         const d = intData();
         d.add = d.add.filter(x => x.a !== name); delete d.ov[name];
-        if (INTEREST_SEED.some(x => x.a === name) && !d.del.includes(name)) d.del.push(name);
+        if (INT_SEED.some(x => x.a === name) && !d.del.includes(name)) d.del.push(name);
         intSave(d); intCloseModal(); renderInterest();
         if (document.getElementById('account-detail-view').style.display === 'block') renderAccountInterestCard(name);
     }
@@ -1496,12 +1510,15 @@
             .then(text => {
                 try {
                     let data = JSON.parse(text);
+                    if (data && data.role && data.role !== ROLE) { applyRole(data.role); return; }
                     if (data && data.status === 'error') {
                         setSyncStatus(data.message === 'unauthorized' ? 'Access key missing or wrong - check Settings' : 'Server error - showing saved data');
                         return;
                     }
                     if (data && data.transactions) {
-                        const fresh = data.transactions.map(t => ({
+                        maskedTx = data.transactions.filter(t => t.masked).map(t => ({ date: t.date, time: t.time || '', account: '(อีกฝั่ง)', category: cleanGarbageText(t.category || ''), amount: parseFloat(t.amount) || 0, currency: cleanGarbageText(t.currency || defaultCurrency), description: '', payee: '', transfers: '', memo: '', id: t.id || '' }));
+                        try { localStorage.setItem('wallet_masked_tx', JSON.stringify(maskedTx)); } catch (e) {}
+                        const fresh = data.transactions.filter(t => !t.masked).map(t => ({
                             datetime: t.datetime || t.date || '',
                             time: t.time || '',
                             date: t.date || t.datetime || '',
@@ -2270,8 +2287,9 @@
         const { periods, cur: ci } = budgetPeriods(b, now);
         const spentBy = periods.map(() => 0);
         const matched = [];
-        transactions.forEach(t => {
+        (b.scope ? transactions : transactions.concat(maskedTx)).forEach(t => {   // shared budgets also count the other person's expenses; a personal one only your own
             if (!budgetMatches(b, t)) return;
+            if (b.scope === 'me' && ownerShare(t.account, 'me') <= 0) return;
             const d = parseUniversalDate(t);
             for (let i = periods.length - 1; i >= 0; i--) {
                 if (d >= periods[i][0] && d < periods[i][1]) {
@@ -2339,7 +2357,7 @@
                 const range = st.period ? `${budgetFmtDate(st.period[0])} – ${budgetFmtDate(new Date(st.period[1].getTime() - 86400000))}` : '';
                 html += `<div class="bud-card">
                     <div class="bud-top">
-                        <div><div class="bud-name" onclick="openBudgetTxModal(${idx})">${esc(b.title)}</div><div class="bud-sub">${esc(range)}</div></div>
+                        <div><div class="bud-name" onclick="openBudgetTxModal(${idx})">${esc(b.title)}${b.scope ? ' <small style="font-weight:400; color:var(--text-muted);">🔒 ส่วนตัว</small>' : ''}</div><div class="bud-sub">${esc(range)}</div></div>
                         <div class="bud-left" style="color:${color};">${st.remaining.toLocaleString(undefined, {maximumFractionDigits: 2})} ${esc(cur)}<small>${st.over ? 'over budget' : 'left'}</small></div>
                     </div>
                     <div class="bud-bar" style="margin-top:10px;"><div class="progress-bar-container" style="margin-top:0;"><div class="${st.over ? 'progress-bar-fill over' : 'progress-bar-fill'}" style="width:${pct}%;"></div></div>${budPaceMark(st)}</div>${budPaceText(st)}
@@ -2557,6 +2575,7 @@
         document.getElementById('budget-del-btn').style.display = bTarget ? '' : 'none';
         document.getElementById('budget-title').value = bTarget ? bTarget.title : '';
         document.getElementById('budget-group').value = bTarget ? (bTarget.group || '') : '';
+        document.getElementById('budget-scope').value = bTarget && bTarget.scope ? 'SELF' : '';
         document.getElementById('budget-group-list').innerHTML = [...new Set(budgetData.map(x => (x.group || '').trim()).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('');
         document.getElementById('budget-startdate').value = bTarget ? bTarget.startDate : localISO().slice(0, 8) + '01';
         document.getElementById('budget-amount').value = bTarget ? bTarget.amount : '';
@@ -2603,6 +2622,7 @@
 
         let carryAdjust = parseFloat(document.getElementById('budget-carryadj').value) || 0;
         let budgetObj = { title, group, period, startDate, amount: amt, currency, rollover, repeat, every, unit, carryAdjust, excludeAccs, excludeCats };
+        if (document.getElementById('budget-scope').value === 'SELF') budgetObj.scope = PARTNER ? 'p' : 'me';
 
         if (editIdx >= 0) {
             budgetData[editIdx] = budgetObj;

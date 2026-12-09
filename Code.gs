@@ -110,6 +110,177 @@ function authOk_(key) {
   return safeEq_(key, expected);
 }
 
+// ---------------------------------------------------------------------------
+// Two people, one sheet. Script properties: API_KEY (you, sees everything) and PARTNER_KEY (partner).
+// With PARTNER_KEY set, API_KEY must be set too. The partner key only ever receives:
+//  - rows of accounts tagged as hers (or shared "x:NN"), never yours
+//  - your expenses as daily totals per category (no account, shop, memo) so shared budgets can count them
+//  - the shared settings (categories, currencies, shared budgets), her own settings, and only her part of the account tree
+// and can only write to her own accounts. Without PARTNER_KEY everything behaves as before.
+// ---------------------------------------------------------------------------
+var SHARED_KEYS_ = ["wallet_categories_map", "wallet_currencies_map", "wallet_default_currency"];
+var PERSONAL_KEYS_ = ["wallet_schedule_data", "wallet_acc_flags", "wallet_interest_data", "wallet_forecast"];
+var BUD_KEY_ = "wallet_budgets_data", SUB_KEY_ = "wallet_subaccounts_map", OWN_KEY_ = "wallet_owners";
+
+function roleOf_(key) {
+  var props = PropertiesService.getScriptProperties();
+  var admin = props.getProperty("API_KEY"), partner = props.getProperty("PARTNER_KEY");
+  if (!admin) return partner ? null : "me";            // a partner key without an admin key: nobody gets in without it
+  if (safeEq_(key, admin)) return "me";
+  if (partner && safeEq_(key, partner)) return "p";
+  return null;
+}
+
+function jparse_(s, dflt) { try { var v = JSON.parse(s); return v === null || v === undefined ? dflt : v; } catch (e) { return dflt; } }
+
+// settings blob = { key: { v: "<string>", ts: number } }
+function readBlob_(prefix) {
+  var s = readSettings_(prefix), d = jparse_(s.json, {}) || {};
+  Object.keys(d).forEach(function (k) { if (typeof d[k] === "string") d[k] = { v: d[k], ts: s.ts || 1 }; });
+  return { ts: s.ts, data: d };
+}
+function writeBlob_(prefix, data) {
+  var json = JSON.stringify(data), ts = Date.now();
+  if (prefix === "S2") saveSettings_(ts, json); else writeSettings_(prefix, ts, json);
+}
+
+function ownerCtx_() {
+  var d = readBlob_("S2").data;
+  return { owners: jparse_((d[OWN_KEY_] || {}).v, {}) || {}, subs: jparse_((d[SUB_KEY_] || {}).v, {}) || {} };
+}
+function mainOf_(ctx, acc) {
+  var a = String(acc).toLowerCase(), ms = Object.keys(ctx.subs);
+  for (var i = 0; i < ms.length; i++) {
+    if (ms[i].toLowerCase() === a) return ms[i];
+    var l = ctx.subs[ms[i]] || [];
+    for (var j = 0; j < l.length; j++) if (String(l[j]).toLowerCase() === a) return ms[i];
+  }
+  return null;
+}
+function ownerOfAcc_(ctx, acc) { var m = mainOf_(ctx, acc); return ctx.owners["S:" + acc] || (m && ctx.owners["M:" + m]) || "me"; }
+function partnerSees_(ctx, acc) { var o = ownerOfAcc_(ctx, acc); return o === "p" || /^x:/.test(o); }
+function knownAccount_(ctx, acc) { return !!(mainOf_(ctx, acc) || ctx.owners["S:" + acc] || ctx.owners["M:" + acc]); }
+function accountInSheet_(name) {
+  var sheet = getSheet_(), last = sheet.getLastRow(), n = String(name).toLowerCase();
+  if (last < 2) return false;
+  var v = sheet.getRange(2, 3, last - 1, 1).getValues();
+  for (var i = 0; i < v.length; i++) if (String(v[i][0]).trim().toLowerCase() === n) return true;
+  return false;
+}
+
+// What the partner receives instead of the full list.
+function partnerTransactions_(all) {
+  var ctx = ownerCtx_(), vis = {}, out = [], agg = {};
+  all.forEach(function (t) {
+    var a = t.account; if (!(a in vis)) vis[a] = partnerSees_(ctx, a);
+    if (vis[a]) {
+      if (t.transfers) {   // her side of a transfer to/from you: keep the row, hide the name of your account
+        if (!(t.transfers in vis)) vis[t.transfers] = partnerSees_(ctx, t.transfers);
+        if (!vis[t.transfers]) { t = JSON.parse(JSON.stringify(t)); t.transfers = "(อีกฝั่ง)"; }
+      }
+      out.push(t); return;
+    }
+    if (t.transfers || !(t.amount < 0) || /^exclude/i.test(t.category || "")) return;   // only plain expenses reach the shared budgets
+    var k = t.date + "|" + (t.category || "") + "|" + t.currency;
+    if (!agg[k]) agg[k] = { date: t.date, time: "12:00 AM", account: "(อีกฝั่ง)", category: t.category || "", description: "", payee: "", transfers: "", amount: 0, currency: t.currency, memo: "", id: "agg|" + k, masked: true };
+    agg[k].amount = Math.round((agg[k].amount + t.amount) * 100) / 100;
+  });
+  Object.keys(agg).forEach(function (k) { out.push(agg[k]); });
+  return out;
+}
+
+function budgetsFor_(role, S, P, ctx) {
+  var sb = jparse_((S[BUD_KEY_] || {}).v, []) || [], pb = jparse_((P[BUD_KEY_] || {}).v, []) || [];
+  var items = sb.filter(function (b) { return b && b.scope !== "me"; }).map(function (b) {
+    var c = JSON.parse(JSON.stringify(b)); delete c.scope;
+    if (c.excludeAccs) c.excludeAccs = c.excludeAccs.filter(function (a) { return partnerSees_(ctx, a); });   // never reveal names of your accounts
+    return c;
+  }).concat(pb.map(function (b) { b.scope = "p"; return b; }));
+  return { v: JSON.stringify(items), ts: Math.max((S[BUD_KEY_] || {}).ts || 0, (P[BUD_KEY_] || {}).ts || 0) };
+}
+function subsFor_(ctx) {
+  var out = {};
+  Object.keys(ctx.subs).forEach(function (m) {
+    var keep = (ctx.subs[m] || []).filter(function (s) { return partnerSees_(ctx, s); });
+    var mo = ctx.owners["M:" + m];
+    if (keep.length || mo === "p" || /^x:/.test(mo || "")) out[m] = keep;
+  });
+  return out;
+}
+function settingsFor_(role) {
+  if (role === "me") return readSettings_("S2");
+  var ctx = ownerCtx_(), S = readBlob_("S2"), P = readBlob_("P2"), data = {};
+  SHARED_KEYS_.forEach(function (k) { if (S.data[k]) data[k] = S.data[k]; });
+  PERSONAL_KEYS_.forEach(function (k) { if (P.data[k]) data[k] = P.data[k]; });
+  data[BUD_KEY_] = budgetsFor_(role, S.data, P.data, ctx);
+  if (S.data[SUB_KEY_]) data[SUB_KEY_] = { v: JSON.stringify(subsFor_(ctx)), ts: S.data[SUB_KEY_].ts };
+  return { ts: Math.max(S.ts, P.ts), json: JSON.stringify(data) };
+}
+
+// Partner saves settings: each key goes to its own home; nothing of yours can be read or overwritten.
+function savePartnerSettings_(jsonStr) {
+  var sub = jparse_(jsonStr, {}) || {}, S = readBlob_("S2"), P = readBlob_("P2"), ctx = ownerCtx_(), now = Date.now();
+  var newer = function (cur, inc) { return !cur || (inc.ts || 0) > (cur.ts || 0); };
+  var ownersChanged = false;
+  var norm = function (k) { var x = sub[k]; if (typeof x === "string") x = { v: x, ts: now }; return x && typeof x.v === "string" ? x : null; };
+  SHARED_KEYS_.forEach(function (k) { var x = norm(k); if (x && newer(S.data[k], x)) S.data[k] = { v: x.v, ts: x.ts || now }; });
+  PERSONAL_KEYS_.forEach(function (k) { var x = norm(k); if (x && newer(P.data[k], x)) P.data[k] = { v: x.v, ts: x.ts || now }; });
+  var xb = norm(BUD_KEY_);
+  if (xb && newer(budgetsFor_("p", S.data, P.data, ctx), xb)) {
+    var items = jparse_(xb.v, []) || [], oldS = jparse_((S.data[BUD_KEY_] || {}).v, []) || [];
+    var shared = [], mine = [];
+    items.forEach(function (b) {
+      if (!b || typeof b !== "object") return;
+      if (b.scope === "p") { mine.push(b); return; }
+      delete b.scope;
+      var orig = oldS.filter(function (o) { return o && o.title === b.title && o.scope !== "me"; })[0];
+      if (orig && orig.excludeAccs) {   // put back the exclusions for accounts she cannot see
+        var hid = orig.excludeAccs.filter(function (a) { return !partnerSees_(ctx, a); });
+        b.excludeAccs = (b.excludeAccs || []).concat(hid);
+      }
+      shared.push(b);
+    });
+    var merged = [], used = {};   // keep your budgets where they were, put her edits of shared ones in the same place
+    oldS.forEach(function (o) {
+      if (!o) return;
+      if (o.scope === "me") { merged.push(o); return; }
+      for (var i = 0; i < shared.length; i++) if (!used[i] && shared[i].title === o.title) { used[i] = true; merged.push(shared[i]); return; }
+    });
+    shared.forEach(function (b, i) { if (!used[i]) merged.push(b); });
+    S.data[BUD_KEY_] = { v: JSON.stringify(merged), ts: xb.ts || now };
+    P.data[BUD_KEY_] = { v: JSON.stringify(mine), ts: xb.ts || now };
+  }
+  var xs = norm(SUB_KEY_);
+  if (xs && newer({ ts: S.data[SUB_KEY_] ? S.data[SUB_KEY_].ts : 0 }, xs)) {
+    var submitted = jparse_(xs.v, {}) || {}, cur = ctx.subs, next = {}, owners = ctx.owners;
+    Object.keys(cur).forEach(function (m) { var hid = (cur[m] || []).filter(function (s) { return !partnerSees_(ctx, s); }); if (hid.length || !(m in subsFor_(ctx))) next[m] = hid; });
+    Object.keys(submitted).forEach(function (m) {
+      var list = Array.isArray(submitted[m]) ? submitted[m] : [];
+      var mainExisted = Object.keys(cur).some(function (x) { return x.toLowerCase() === m.toLowerCase(); });
+      list.forEach(function (s) {
+        s = String(s);
+        if (knownAccount_(ctx, s) ? !partnerSees_(ctx, s) : accountInSheet_(s)) return;   // yours: she cannot claim it
+        if (!knownAccount_(ctx, s)) { owners["S:" + s] = "p"; ownersChanged = true; }
+        var key = Object.keys(next).filter(function (x) { return x.toLowerCase() === m.toLowerCase(); })[0] || m;
+        next[key] = (next[key] || []).concat([s]);
+      });
+      if (!mainExisted && !(m in next) ) { next[m] = []; }
+      if (!mainExisted && !owners["M:" + m]) { owners["M:" + m] = "p"; ownersChanged = true; }
+    });
+    S.data[SUB_KEY_] = { v: JSON.stringify(next), ts: xs.ts || now };
+  }
+  if (ownersChanged) S.data[OWN_KEY_] = { v: JSON.stringify(ctx.owners), ts: now };
+  writeBlob_("P2", P.data);
+  writeBlob_("S2", S.data);
+}
+
+// Admin saves: his settings go to S2 as before; partner-only budget items can never end up there.
+function cleanAdminSettings_(jsonStr) {
+  var d = jparse_(jsonStr, null); if (!d || typeof d !== "object") return jsonStr;
+  var b = d[BUD_KEY_]; if (b && typeof b.v === "string") { var it = jparse_(b.v, null); if (Array.isArray(it)) { b.v = JSON.stringify(it.filter(function (x) { return x && x.scope !== "p"; })); } }
+  return JSON.stringify(d);
+}
+
 function deny_() {
   return json_({ status: "error", message: "unauthorized" });
 }
@@ -242,10 +413,11 @@ function clearCache() {
 }
 
 function doGet(e) {
-  if (!authOk_(e && e.parameter ? e.parameter.key : "")) return deny_();
+  var role = roleOf_(e && e.parameter ? e.parameter.key : "");
+  if (!role) return deny_();
   if (e && e.parameter && e.parameter.nocache === "1") cacheClear_();   // ...&nocache=1 forces a fresh read
 
-  if (e && e.parameter && (e.parameter.settings === "1" || e.parameter.settings === "bak")) return json_({ settings: readSettings_(e.parameter.settings === "bak" ? "B2" : "S2") });
+  if (e && e.parameter && (e.parameter.settings === "1" || e.parameter.settings === "bak")) return json_({ settings: e.parameter.settings === "bak" ? (role === "me" ? readSettings_("B2") : { ts: 0, json: "" }) : settingsFor_(role), role: role });
 
   var jsonString = cacheGet_();
 
@@ -265,6 +437,8 @@ function doGet(e) {
     }
   }
 
+  if (role === "p") jsonString = JSON.stringify({ role: "p", transactions: partnerTransactions_(JSON.parse(jsonString).transactions) });
+  else jsonString = jsonString.replace(/^\{/, '{"role":"me",');
   var callback = (e && e.parameter) ? e.parameter.callback : null;
   if (callback && /^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(callback)) {
     return ContentService.createTextOutput(callback + '(' + jsonString + ');')
@@ -287,14 +461,15 @@ function doPost(e) {
     if (!raw || raw.length > MAX_SETTINGS) return json_({ status: "error", message: "bad request" });
     var data = JSON.parse(raw);
     if (!data || typeof data !== "object") return json_({ status: "error", message: "bad request" });
-    if (!authOk_(data.key)) return deny_();
+    var role = roleOf_(data.key);
+    if (!role) return deny_();
 
     if (data.action === "saveSettings") {
       if (typeof data.json !== "string") return json_({ status: "error", message: "bad request" });
       JSON.parse(data.json);   // must be valid JSON
       if (!lock.tryLock(20000)) return json_({ status: "error", message: "busy, try again" });
       locked = true;
-      saveSettings_(data.ts, data.json);
+      if (role === "p") savePartnerSettings_(data.json); else saveSettings_(data.ts, cleanAdminSettings_(data.json));
       return json_({ status: "success" });
     }
     if (raw.length > MAX_BODY) return json_({ status: "error", message: "bad request" });
@@ -308,7 +483,10 @@ function doPost(e) {
       if (dlast >= 2) {
         var ids = dsheet.getRange(2, 11, dlast - 1, 1).getValues();
         for (var q = ids.length - 1; q >= 0; q--) {
-          if (String(ids[q][0]).trim() === delId) { dsheet.deleteRow(q + 2); break; }
+          if (String(ids[q][0]).trim() === delId) {
+            if (role === "p" && !partnerSees_(ownerCtx_(), String(dsheet.getRange(q + 2, 3).getValue()).trim())) return json_({ status: "error", message: "not allowed" });
+            dsheet.deleteRow(q + 2); break;
+          }
         }
       }
       cacheClear_();
@@ -335,6 +513,15 @@ function doPost(e) {
     locked = lock.tryLock(20000);
     if (!locked) return json_({ status: "error", message: "busy, try again" });
 
+    if (role === "p") {   // she can only add to her own accounts (a brand-new account name becomes hers)
+      var pctx = ownerCtx_(), pacc = textField_(data.account, 120).trim();
+      if (!pacc) return json_({ status: "error", message: "not allowed" });
+      if (knownAccount_(pctx, pacc) ? !partnerSees_(pctx, pacc) : accountInSheet_(pacc)) return json_({ status: "error", message: "not allowed" });
+      if (!knownAccount_(pctx, pacc)) {
+        var sb = readBlob_("S2"); pctx.owners["S:" + pacc] = "p";
+        sb.data[OWN_KEY_] = { v: JSON.stringify(pctx.owners), ts: Date.now() }; writeBlob_("S2", sb.data);
+      }
+    }
     var sheet = getSheet_();
     var newId = textField_(data.id, 40);
     if (newId) {   // the page may re-send a row it is not sure arrived: never add the same id twice
