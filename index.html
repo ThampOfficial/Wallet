@@ -710,7 +710,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b40';
+    const APP_BUILD = 'b41';
     let settingsMsg = '';
     const genId = () => (PARTNER ? 'pw' : 'w') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -759,7 +759,8 @@
                         if (typeof r === 'string') r = { v: r, ts: d.settings.ts || 1 };   // older format
                         const lvRaw = localStorage.getItem(k), lt = kts[k] || 0;
                         const lv = (lvRaw !== null && lvRaw === seedVals[k]) ? null : lvRaw;   // untouched starter value counts as nothing
-                        if (r && (r.ts > lt) && !(lt === 0 && !isEmptyVal(lv) && isEmptyVal(r.v))) {
+                        const stuck = r && !isEmptyVal(r.v) && isEmptyVal(lvRaw) && (k === 'wallet_subaccounts_map' || k === 'wallet_categories_map');   // this device lost the account groups / categories but the script still has them: take them back whatever the timestamps say
+                        if (stuck || (r && (r.ts > lt) && !(lt === 0 && !isEmptyVal(lv) && isEmptyVal(r.v)))) {
                             if (lvRaw !== r.v) { _rawSetItem.call(localStorage, k, r.v); applied = true; }
                             kts[k] = r.ts;
                         } else if (!isEmptyVal(lv) && (!r || lt > r.ts || lt === 0)) {
@@ -767,6 +768,10 @@
                             needPush = true;
                         }
                     });
+                    if (!PARTNER && applied === false && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && (!remote.wallet_subaccounts_map || isEmptyVal(remote.wallet_subaccounts_map.v))) {
+                        // groups are gone everywhere: put the starter groups back (and upload them) so accounts are not all "Unassigned"
+                        _rawSetItem.call(localStorage, 'wallet_subaccounts_map', JSON.stringify(MW_GROUPS)); kts.wallet_subaccounts_map = Date.now(); applied = true;
+                    }
                     setKts(kts);
                 } finally { applyingRemote = false; }
                 if (applied) { location.reload(); return; }
