@@ -119,7 +119,8 @@ function authOk_(key) {
 // and can only write to her own accounts. Without PARTNER_KEY everything behaves as before.
 // ---------------------------------------------------------------------------
 var SHARED_KEYS_ = ["wallet_categories_map", "wallet_currencies_map", "wallet_default_currency"];
-var PERSONAL_KEYS_ = ["wallet_schedule_data", "wallet_acc_flags", "wallet_interest_data", "wallet_forecast"];
+var SCH_KEY_ = "wallet_schedule_data";
+var PERSONAL_KEYS_ = ["wallet_acc_flags", "wallet_interest_data", "wallet_forecast"];
 var BUD_KEY_ = "wallet_budgets_data", SUB_KEY_ = "wallet_subaccounts_map", OWN_KEY_ = "wallet_owners";
 
 function roleOf_(key) {
@@ -198,6 +199,17 @@ function budgetsFor_(role, S, P, ctx) {
   }).concat(pb.map(function (b) { b.scope = "p"; return b; }));
   return { v: JSON.stringify(items), ts: Math.max((S[BUD_KEY_] || {}).ts || 0, (P[BUD_KEY_] || {}).ts || 0) };
 }
+// Schedules: items marked scope "shared" (made by you) are seen and can be paid by both; everything else is personal to its owner.
+function schedFor_(S, P, ctx) {
+  var sb = jparse_((S[SCH_KEY_] || {}).v, []) || [], pb = jparse_((P[SCH_KEY_] || {}).v, []) || [];
+  var items = sb.filter(function (x) { return x && x.scope === "shared"; }).map(function (x) {
+    var c = JSON.parse(JSON.stringify(x));   // an account of yours is blanked: she picks which of hers pays
+    if (c.account && !partnerSees_(ctx, c.account)) c.account = "";
+    if (c.transferTo && !partnerSees_(ctx, c.transferTo)) c.transferTo = "";
+    return c;
+  }).concat(pb.map(function (x) { if (x) delete x.scope; return x; }));
+  return { v: JSON.stringify(items), ts: Math.max((S[SCH_KEY_] || {}).ts || 0, (P[SCH_KEY_] || {}).ts || 0) };
+}
 function subsFor_(ctx) {
   var out = {};
   Object.keys(ctx.subs).forEach(function (m) {
@@ -213,6 +225,7 @@ function settingsFor_(role) {
   SHARED_KEYS_.forEach(function (k) { if (S.data[k]) data[k] = S.data[k]; });
   PERSONAL_KEYS_.forEach(function (k) { if (P.data[k]) data[k] = P.data[k]; });
   data[BUD_KEY_] = budgetsFor_(role, S.data, P.data, ctx);
+  data[SCH_KEY_] = schedFor_(S.data, P.data, ctx);
   if (S.data[SUB_KEY_]) data[SUB_KEY_] = { v: JSON.stringify(subsFor_(ctx)), ts: S.data[SUB_KEY_].ts };
   var ow = {};   // her accounts and the shared splits (x:60 = 60% yours, 40% hers); never the tags of your own accounts
   Object.keys(ctx.owners).forEach(function (k) { var v = ctx.owners[k]; if (v === "p" || /^x:/.test(v)) ow[k] = v; });
@@ -252,6 +265,24 @@ function savePartnerSettings_(jsonStr) {
     shared.forEach(function (b, i) { if (!used[i]) merged.push(b); });
     S.data[BUD_KEY_] = { v: JSON.stringify(merged), ts: xb.ts || now };
     P.data[BUD_KEY_] = { v: JSON.stringify(mine), ts: xb.ts || now };
+  }
+  var xc = norm(SCH_KEY_);
+  if (xc && newer(schedFor_(S.data, P.data, ctx), xc)) {
+    var sitems = jparse_(xc.v, []) || [], oldSch = jparse_((S.data[SCH_KEY_] || {}).v, []) || [];
+    var sharedIn = [], personal = [], usedS = {}, mergedS = [];
+    sitems.forEach(function (b) { if (!b || typeof b !== "object") return; if (b.scope === "shared") sharedIn.push(b); else { delete b.scope; personal.push(b); } });
+    oldSch.forEach(function (o) {
+      if (!o) return;
+      if (o.scope !== "shared") { mergedS.push(o); return; }   // yours stay as they are
+      var at = -1; for (var i = 0; i < sharedIn.length; i++) if (!usedS[i] && sharedIn[i].title === o.title) { at = i; break; }
+      if (at < 0) { if (!o.endDate) mergedS.push(o); return; }   // she cannot remove a shared one, only finish its last payment
+      usedS[at] = true;
+      var r = JSON.parse(JSON.stringify(o)), nd = String(sharedIn[at].startDate || "").slice(0, 10);
+      if (nd && nd > String(o.startDate).slice(0, 10)) r.startDate = nd;   // paying rolls the due date forward: the only change she may make
+      mergedS.push(r);
+    });
+    S.data[SCH_KEY_] = { v: JSON.stringify(mergedS), ts: xc.ts || now };
+    P.data[SCH_KEY_] = { v: JSON.stringify(personal), ts: xc.ts || now };
   }
   var xs = norm(SUB_KEY_);
   if (xs && newer({ ts: S.data[SUB_KEY_] ? S.data[SUB_KEY_].ts : 0 }, xs)) {

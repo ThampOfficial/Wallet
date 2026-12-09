@@ -521,6 +521,10 @@
             <label for="sched-title">Title / Name</label>
             <input type="text" id="sched-title" placeholder="e.g., Netflix, Rent">
         </div>
+        <div class="form-group" id="group-sched-scope">
+            <label for="sched-scope">ชนิด</label>
+            <select id="sched-scope"><option value="">🔒 ส่วนตัว (เห็นคนเดียว)</option><option value="shared">👥 ร่วม (แฟนเห็น และใครจ่ายได้ก็กดจ่ายได้)</option></select>
+        </div>
         <div class="form-group">
             <label for="sched-account">Account</label>
             <select id="sched-account"></select>
@@ -706,7 +710,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b37';
+    const APP_BUILD = 'b38';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -2667,14 +2671,14 @@
             else if (s.frequency === 'Weekly' ? nd.getTime() === today0.getTime() : monthsAhead <= 0) { stColor = '#dd8b00'; stText = s.frequency === 'Weekly' ? `● Due today (${s.startDate})` : `● Not paid yet this month (due ${s.startDate})`; }
             else { stColor = '#16a36a'; stText = `✓ Paid — next due ${s.startDate}`; }
             html += `<tr style="box-shadow: inset 4px 0 0 ${stColor};">
-                <td style="padding-left:12px;"><strong>${esc(s.title)}</strong><br><span style="display:block; font-size:11px; font-weight:700; color:${stColor};">${stText}</span><br><small style="color:var(--text-muted);">${detail}</small></td>
-                <td>${esc(s.account)}</td>
+                <td style="padding-left:12px;"><strong>${esc(s.title)}</strong> <small style="font-weight:600; color:var(--text-muted);">${s.scope === 'shared' ? '👥 ร่วม' : '🔒 ส่วนตัว'}</small><br><span style="display:block; font-size:11px; font-weight:700; color:${stColor};">${stText}</span><br><small style="color:var(--text-muted);">${detail}</small></td>
+                <td>${s.account ? esc(s.account) : '<span style="color:var(--text-muted);">เลือกตอนจ่าย</span>'}</td>
                 <td>${s.amount.toLocaleString()} ${sCur}</td>
                 <td>
                     <div style="display:flex; gap:4px; align-items:center;">
                         <button class="mini-btn btn-inc" onclick="paySchedule(${idx})" title="Pay Now">✅ Pay</button>
-                        <button class="mini-btn" style="background:var(--primary);" onclick="openScheduleModal(${idx})">Edit</button>
-                        <button class="mini-btn btn-exp" onclick="deleteSchedule(${idx})">Del</button>
+                        ${PARTNER && s.scope === 'shared' ? '' : `<button class="mini-btn" style="background:var(--primary);" onclick="openScheduleModal(${idx})">Edit</button>
+                        <button class="mini-btn btn-exp" onclick="deleteSchedule(${idx})">Del</button>`}
                     </div>
                 </td>
             </tr>`;
@@ -2715,6 +2719,9 @@
         catSelect.innerHTML = catOptionsHtml();
 
         let sTarget = editIdx >= 0 ? scheduleData[editIdx] : null;
+        if (PARTNER && sTarget && sTarget.scope === 'shared') return;   // a shared schedule is edited by its owner; she can only pay it
+        document.getElementById('group-sched-scope').style.display = PARTNER ? 'none' : '';
+        document.getElementById('sched-scope').value = sTarget && sTarget.scope === 'shared' ? 'shared' : '';
 
         document.getElementById('schedule-modal-title').textContent = sTarget ? 'Edit Schedule' : 'Add Schedule / Recurring';
         document.getElementById('sched-title').value = sTarget ? sTarget.title : '';
@@ -2770,6 +2777,7 @@
         const endDate = document.getElementById('sched-enddate').value;
         if (endDate) schedObj.endDate = endDate;
         if (splits) schedObj.splits = splits;
+        if (!PARTNER && document.getElementById('sched-scope').value === 'shared') schedObj.scope = 'shared';
 
         if (editIdx >= 0) {
             scheduleData[editIdx] = schedObj;
@@ -2879,7 +2887,7 @@
         alert('Payment recorded and schedule rolled over successfully!');
     }
 
-    function deleteSchedule(idx) { 
+    function deleteSchedule(idx) { if (PARTNER && scheduleData[idx] && scheduleData[idx].scope === 'shared') return; 
         if (confirm('Delete this schedule?')) {
             scheduleData.splice(idx, 1); 
             localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData)); 
