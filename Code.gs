@@ -68,6 +68,18 @@ function restoreFromBackup_() {
     var l = live[k]; if (typeof l === "string") l = { v: l, ts: cur.ts || 1 };
     if (o && !empty(o.v) && (!l || empty(l.v))) { live[k] = { v: o.v, ts: now }; back.push(k); }
   });
+  // account groups: if the live map lost groups that the backup still has (e.g. it was replaced by a map with only a few groups), add them back; nothing live is removed
+  var lo = live[SUB_KEY_], bo = old[SUB_KEY_];
+  if (lo && bo && typeof lo.v === "string" && typeof bo.v === "string" && back.indexOf(SUB_KEY_) < 0) {
+    var lm = jparse_(lo.v, {}) || {}, bm = jparse_(bo.v, {}) || {}, added = false;
+    Object.keys(bm).forEach(function (m) {
+      var key = Object.keys(lm).filter(function (x) { return x.toLowerCase() === m.toLowerCase(); })[0];
+      var inAny = function (a) { return Object.keys(lm).some(function (x) { return (lm[x] || []).some(function (y) { return String(y).toLowerCase() === String(a).toLowerCase(); }); }); };
+      if (!key) { lm[m] = (bm[m] || []).filter(function (a) { return !inAny(a); }); added = true; return; }   // an account that already sits in some group stays there
+      (bm[m] || []).forEach(function (a) { if (!inAny(a)) { lm[key].push(a); added = true; } });
+    });
+    if (added) { live[SUB_KEY_] = { v: JSON.stringify(lm), ts: now }; back.push(SUB_KEY_ + " (merged)"); }
+  }
   if (back.length) saveSettings_(now, JSON.stringify(live));
   return back;
 }
