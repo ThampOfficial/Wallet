@@ -214,6 +214,9 @@ function settingsFor_(role) {
   PERSONAL_KEYS_.forEach(function (k) { if (P.data[k]) data[k] = P.data[k]; });
   data[BUD_KEY_] = budgetsFor_(role, S.data, P.data, ctx);
   if (S.data[SUB_KEY_]) data[SUB_KEY_] = { v: JSON.stringify(subsFor_(ctx)), ts: S.data[SUB_KEY_].ts };
+  var ow = {};   // her accounts and the shared splits (x:60 = 60% yours, 40% hers); never the tags of your own accounts
+  Object.keys(ctx.owners).forEach(function (k) { var v = ctx.owners[k]; if (v === "p" || /^x:/.test(v)) ow[k] = v; });
+  if (S.data[OWN_KEY_]) data[OWN_KEY_] = { v: JSON.stringify(ow), ts: S.data[OWN_KEY_].ts };
   return { ts: Math.max(S.ts, P.ts), json: JSON.stringify(data) };
 }
 
@@ -253,13 +256,18 @@ function savePartnerSettings_(jsonStr) {
   var xs = norm(SUB_KEY_);
   if (xs && newer({ ts: S.data[SUB_KEY_] ? S.data[SUB_KEY_].ts : 0 }, xs)) {
     var submitted = jparse_(xs.v, {}) || {}, cur = ctx.subs, next = {}, owners = ctx.owners;
-    Object.keys(cur).forEach(function (m) { var hid = (cur[m] || []).filter(function (s) { return !partnerSees_(ctx, s); }); if (hid.length || !(m in subsFor_(ctx))) next[m] = hid; });
+    Object.keys(cur).forEach(function (m) {   // everything that is not purely hers stays as it is: yours, and shared accounts she cannot delete
+      var hid = (cur[m] || []).filter(function (s) { return ownerOfAcc_(ctx, s) !== "p"; });
+      if (hid.length || !(m in subsFor_(ctx))) next[m] = hid;
+    });
     Object.keys(submitted).forEach(function (m) {
       var list = Array.isArray(submitted[m]) ? submitted[m] : [];
       var mainExisted = Object.keys(cur).some(function (x) { return x.toLowerCase() === m.toLowerCase(); });
       list.forEach(function (s) {
         s = String(s);
         if (knownAccount_(ctx, s) ? !partnerSees_(ctx, s) : accountInSheet_(s)) return;   // yours: she cannot claim it
+        var dup = Object.keys(next).some(function (x) { return next[x].some(function (y) { return String(y).toLowerCase() === s.toLowerCase(); }); });
+        if (dup) return;
         if (!knownAccount_(ctx, s)) { owners["S:" + s] = "p"; ownersChanged = true; }
         var key = Object.keys(next).filter(function (x) { return x.toLowerCase() === m.toLowerCase(); })[0] || m;
         next[key] = (next[key] || []).concat([s]);

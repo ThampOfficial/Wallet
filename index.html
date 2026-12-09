@@ -706,7 +706,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b36';
+    const APP_BUILD = 'b37';
     let settingsMsg = '';
     const genId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -837,7 +837,7 @@
     let accountFlags = JSON.parse(localStorage.getItem('wallet_acc_flags')) || {};
     // ---- owner of each account: 'me' (default) or 'p' (partner). Sub-account setting wins, otherwise the group's. ----
     function ownersMap() { try { return JSON.parse(localStorage.getItem('wallet_owners') || '{}') || {}; } catch (e) { return {}; } }
-    function ownerOf(acc) { if (PARTNER) return 'p'; const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || 'me'; }
+    function ownerOf(acc) { const o = ownersMap(), m = accMainOf(acc); return o['S:' + acc] || (m && o['M:' + m]) || (PARTNER ? 'p' : 'me'); }   // on her device whatever she can see is hers unless tagged shared
     // share of this account that belongs to `who` ('me' | 'p'); 'x:60' = shared, 60% mine and 40% partner's
     function ownerShare(acc, who) {
         const v = ownerOf(acc), m = /^x:(\d+(?:\.\d+)?)$/.exec(v), me = m ? Math.min(100, +m[1]) / 100 : (v === 'p' ? 0 : 1);
