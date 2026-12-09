@@ -47,6 +47,31 @@ function saveSettings_(ts, json) {
   writeSettings_("S2", ts, json);
 }
 
+// Admin saves merge key by key (the newer copy of each key wins): a device that sends only some keys can never wipe the others.
+function mergeAdminSettings_(ts, json) {
+  var cur = readSettings_("S2"), have = jparse_(cur.json, {}) || {}, inc = jparse_(json, {}) || {};
+  Object.keys(have).forEach(function (k) { if (typeof have[k] === "string") have[k] = { v: have[k], ts: cur.ts || 1 }; });
+  Object.keys(inc).forEach(function (k) {
+    var x = inc[k]; if (typeof x === "string") x = { v: x, ts: parseInt(ts, 10) || Date.now() };
+    if (!x || typeof x.v !== "string") return;
+    if (!have[k] || (x.ts || 0) > (have[k].ts || 0)) have[k] = { v: x.v, ts: x.ts || Date.now() };
+  });
+  saveSettings_(ts, JSON.stringify(have));
+}
+
+// ?restore=1 (admin key): copies back from the last backup every key that is now missing or empty in the live settings.
+function restoreFromBackup_() {
+  var cur = readSettings_("S2"), live = jparse_(cur.json, {}) || {}, bak = readSettings_("B2"), old = jparse_(bak.json, {}) || {}, back = [], now = Date.now();
+  var empty = function (v) { return v === undefined || v === null || ["", "{}", "[]", "null"].indexOf(String(v).trim()) >= 0; };
+  Object.keys(old).forEach(function (k) {
+    var o = old[k]; if (typeof o === "string") o = { v: o, ts: bak.ts || 1 };
+    var l = live[k]; if (typeof l === "string") l = { v: l, ts: cur.ts || 1 };
+    if (o && !empty(o.v) && (!l || empty(l.v))) { live[k] = { v: o.v, ts: now }; back.push(k); }
+  });
+  if (back.length) saveSettings_(now, JSON.stringify(live));
+  return back;
+}
+
 // ---- Repair text whose UTF-8 bytes were read as Windows-1252/Latin-1 (e.g. "â–º" for "►", "à¸à¸¥" for Thai) ----
 var CP1252_REV_ = {0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
 
@@ -471,6 +496,12 @@ function doGet(e) {
 
   if (e && e.parameter && (e.parameter.settings === "1" || e.parameter.settings === "bak")) return json_({ settings: e.parameter.settings === "bak" ? (role === "me" ? readSettings_("B2") : { ts: 0, json: "" }) : settingsFor_(role), role: role });
 
+  if (e && e.parameter && e.parameter.restore === "1" && role === "me") {
+    var rl = LockService.getScriptLock();
+    if (!rl.tryLock(20000)) return json_({ status: "error", message: "busy, try again" });
+    try { return json_({ status: "success", restored: restoreFromBackup_() }); } finally { rl.releaseLock(); }
+  }
+
   var jsonString = cacheGet_();
 
   if (jsonString === null) {
@@ -521,7 +552,7 @@ function doPost(e) {
       JSON.parse(data.json);   // must be valid JSON
       if (!lock.tryLock(20000)) return json_({ status: "error", message: "busy, try again" });
       locked = true;
-      if (role === "p") savePartnerSettings_(data.json); else saveSettings_(data.ts, cleanAdminSettings_(data.json));
+      if (role === "p") savePartnerSettings_(data.json); else mergeAdminSettings_(data.ts, cleanAdminSettings_(data.json));
       return json_({ status: "success" });
     }
     if (raw.length > MAX_BODY) return json_({ status: "error", message: "bad request" });
