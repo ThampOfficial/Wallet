@@ -3,8 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://script.google.com https://*.googleusercontent.com https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src https://script.google.com https://*.googleusercontent.com https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
     <title>Wallet PWA - Offline First & Smart Budget</title>
+    <!-- Home-screen web app: older iOS (before 26) only opens full-screen when these are present -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Wallet">
+    <meta name="theme-color" content="#1f7ae0">
+    <link rel="manifest" href="manifest.json">
     <link rel="preconnect" href="https://script.google.com">
     <link rel="preconnect" href="https://script.googleusercontent.com">
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>

@@ -1,0 +1,9 @@
+{
+  "name": "Wallet",
+  "short_name": "Wallet",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1f5",
+  "theme_color": "#1f7ae0"
+}
