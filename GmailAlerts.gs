@@ -117,6 +117,7 @@ function processAlerts_(dry) {
 
 function checkAlerts() { processAlerts_(false); }
 function dryRun() { processAlerts_(true); }
+function testRecent() { START = new Date(0); processAlerts_(true); }   // reads the last 4 days of real alerts and the Wallet key; writes nothing
 function installTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'checkAlerts') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('checkAlerts').timeBased().everyMinutes(10).create();
