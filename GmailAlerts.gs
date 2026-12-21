@@ -79,7 +79,7 @@ function findExisting_(p, day, groups, used) {
 function processAlerts_(dry) {
   var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
   try {
-    var props = PropertiesService.getScriptProperties(), url = props.getProperty('WALLET_URL'), key = props.getProperty('API_KEY') || '';
+    var props = PropertiesService.getScriptProperties(), url = (props.getProperty('WALLET_URL') || '').trim(), key = (props.getProperty('API_KEY') || '').trim();
     if (!url) throw new Error('Set WALLET_URL (and API_KEY) in Project Settings > Script properties');
     var done = JSON.parse(props.getProperty('DONE') || '[]'), used = JSON.parse(props.getProperty('USED') || '[]'), todo = [], now = Date.now();
     GmailApp.search(QUERY, 0, 50).forEach(function (th) {
@@ -95,7 +95,7 @@ function processAlerts_(dry) {
 
     var res = UrlFetchApp.fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'nocache=1&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
     var data = null; try { data = JSON.parse(res.getContentText()); } catch (e) {}
-    if (!data || data.role !== 'me' || !data.transactions) throw new Error('Could not read Wallet: check WALLET_URL and API_KEY');   // never add without the duplicate check
+    if (!data || data.role !== 'me' || !data.transactions) throw new Error('Could not read Wallet: ' + (!key ? 'API_KEY is empty' : data && data.message === 'unauthorized' ? 'API_KEY is not the Wallet access key (' + key.length + ' characters saved)' : data && data.role === 'p' ? 'API_KEY is the partner key, use your own' : 'HTTP ' + res.getResponseCode() + ', ' + (data ? 'reply has: ' + Object.keys(data).join(', ') : 'not a Wallet reply: ' + res.getContentText().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 150))));   // never add without the duplicate check
     var groups = expenseGroups_(data.transactions), tz = Session.getScriptTimeZone();
 
     todo.forEach(function (x) {
