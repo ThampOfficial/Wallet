@@ -205,6 +205,7 @@
                 <div id="total-balance-grid"><div class="hero-label">Loading...</div></div>
                 <div id="sync-status" style="font-size:11px; min-height:14px; cursor:pointer;" title="Tap to force a fresh read from the sheet" onclick="fetchTransactionsFromSheet(true)"></div>
             </div>
+            <div id="review-card"></div>
 
             <div>
                 <h3 style="margin:0 4px 8px; text-transform:uppercase; letter-spacing:.04em; font-size:11px;">Accounts</h3>
@@ -686,6 +687,7 @@
     let WEBHOOK_URL = localStorage.getItem('wallet_webhook_url') || "";   // set in Settings (kept out of the public repo)
 
     const esc = v => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const REVIEW_RE = /^\[REVIEW\]\s*/, isReview = t => REVIEW_RE.test(t.memo || '');
     const jsArg = v => esc(JSON.stringify(String(v === null || v === undefined ? '' : v)));   // safe JS string argument inside an onclick="..." attribute
 
     let API_KEY = localStorage.getItem('wallet_api_key') || '';
@@ -717,7 +719,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b42';
+    const APP_BUILD = 'b43';
     let settingsMsg = '';
     const genId = () => (PARTNER ? 'pw' : 'w') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -1601,6 +1603,7 @@
 
     function renderAccountsList() {
         renderOwnerBars();
+        renderReviewCard();
         const accountsList = document.getElementById('accounts-list');
         const balanceGrid = document.getElementById('total-balance-grid');
 
@@ -3171,7 +3174,7 @@
         document.getElementById('tx-amount').value = Math.abs(t.amount);
         document.getElementById('tx-description').value = cleanGarbageText(t.description || '');
         document.getElementById('tx-payee').value = cleanGarbageText(t.payee || '');
-        document.getElementById('tx-memo').value = cleanGarbageText(t.memo || '');
+        document.getElementById('tx-memo').value = cleanGarbageText(t.memo || '').replace(REVIEW_RE, '');   // saving an edit counts as reviewed
 
         setupTxModalDropdowns(cleanGarbageText(t.account), cleanGarbageText(t.currency || defaultCurrency), type);
         if (type !== 'Transfer') document.getElementById('tx-category').value = cleanGarbageText(t.category);
@@ -3470,6 +3473,61 @@
         }
 
         alert(type !== 'Transfer' && txObjs.length > 1 ? `Transaction saved (${txObjs.length} categories)!` : 'Transaction saved successfully!');
+    }
+
+    // ---- card alerts added by GmailAlerts.gs wait here until you accept or remove them ----
+    function reviewTwin(t) {   // the same amount typed by hand (or paid via Schedule) within 3 days
+        const day = parseUniversalDate(t).getTime(), c = Math.round(t.amount * 100), sums = {};
+        for (const o of transactions) {
+            if (o === t || isReview(o) || o.transfers || !(o.amount < 0) || o.currency !== t.currency || Math.abs(parseUniversalDate(o).getTime() - day) > 3.5 * 864e5 || /^gm/.test(o.id || '') || /^Adjustment/i.test(o.category || '')) continue;
+            const k = [o.date, o.time, o.account].join('|');
+            (sums[k] = sums[k] || { o, c: 0 }).c += Math.round(o.amount * 100);
+            if (Math.round(o.amount * 100) === c) return o;
+        }
+        const hit = Object.values(sums).find(x => x.c === c);
+        return hit ? hit.o : null;
+    }
+    function renderReviewCard() {
+        const box = document.getElementById('review-card'); if (!box) return;
+        const list = PARTNER ? [] : transactions.filter(t => isReview(t) && t.id);
+        if (!list.length) { box.innerHTML = ''; return; }
+        const picked = {}; box.querySelectorAll('select[data-id]').forEach(s => { picked[s.dataset.id] = s.value; });   // keep choices when a sync redraws the list
+        const opts = '<option value="">เลือกหมวด…</option>' + catOptionsHtml('Expense'), p2 = n => String(n).padStart(2, '0');
+        box.innerHTML = `<div class="card" style="margin-bottom:12px;"><h3 style="margin:0 0 4px; font-size:14px;">📧 รอตรวจ ${list.length} รายการ</h3><p style="margin:0 0 6px; font-size:12px; color:var(--text-muted);">มาจากอีเมลบัตร Scotia นับในยอดบัตรแล้ว</p>` + list.map(t => {
+            const d = parseUniversalDate(t), tw = reviewTwin(t), b = 'width:auto; padding:8px 12px; font-size:13px;';
+            return `<div style="border-top:1px solid var(--border); padding:10px 0;">
+                <div style="display:flex; justify-content:space-between; gap:8px; font-size:14px;"><b style="overflow-wrap:anywhere;">${esc(t.payee || t.description)}</b><b style="white-space:nowrap;">${Math.abs(t.amount).toFixed(2)} ${esc(t.currency)}</b></div>
+                <div style="font-size:12px; color:var(--text-muted);">${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${esc(t.account)}</div>
+                ${tw ? `<div style="font-size:12px; color:#b45309; margin-top:4px;">⚠️ อาจซ้ำกับรายการที่ลงไว้แล้ว: ${esc([tw.description || tw.category, tw.account].filter(Boolean).join(' · '))}</div>` : ''}
+                <select data-id="${esc(t.id)}" aria-label="หมวด" style="width:100%; margin:8px 0; padding:8px; font-size:16px;">${opts}</select>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;"><button class="btn" style="${b}" onclick="acceptReview(${jsArg(t.id)})">✓ รับ</button><button class="btn" style="${b} background:var(--text-muted);" onclick="editReview(${jsArg(t.id)})">แก้ / แบ่งหมวด</button><button class="btn" style="${b} background:#dc2626;" onclick="rejectReview(${jsArg(t.id)})">✕ ไม่เอา</button></div>
+            </div>`;
+        }).join('') + '</div>';
+        list.forEach(t => {
+            const s = [...box.querySelectorAll('select[data-id]')].find(x => x.dataset.id === t.id), v = picked[t.id] !== undefined ? picked[t.id] : cleanGarbageText(t.category || '');
+            if (v && ![...s.options].some(o => o.value === v)) s.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`);
+            s.value = v;
+        });
+    }
+    function afterReview() {
+        localStorage.setItem('wallet_offline_transactions', JSON.stringify(transactions));
+        renderAccountsList(); renderBudgets();
+    }
+    function acceptReview(id) {
+        const i = transactions.findIndex(t => t.id === id); if (i < 0) return;
+        const cat = [...document.querySelectorAll('#review-card select[data-id]')].find(s => s.dataset.id === id).value;
+        if (!cat) return alert('เลือกหมวดก่อน');
+        const t = transactions[i], d = parseUniversalDate(t), p2 = n => String(n).padStart(2, '0');
+        const n = Object.assign({}, t, { category: cat, memo: cleanGarbageText(t.memo).replace(REVIEW_RE, ''), date: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, time: `${p2(d.getHours())}:${p2(d.getMinutes())}:00`, id: genId() });
+        delete n.datetime;
+        transactions[i] = n;
+        queueOp({ op: 'add', tx: n }); queueOp({ op: 'del', id });
+        afterReview();
+    }
+    function editReview(id) { const i = transactions.findIndex(t => t.id === id); if (i >= 0) openTxEditModal(i); }
+    function rejectReview(id) {
+        const i = transactions.findIndex(t => t.id === id); if (i < 0 || !confirm('ไม่เอารายการนี้? จะลบออกจาก Wallet')) return;
+        transactions.splice(i, 1); queueOp({ op: 'del', id }); afterReview();
     }
 
     function deleteTransaction(index) {
