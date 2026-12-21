@@ -41,8 +41,9 @@ function parseAlert_(subject, body) {
 }
 
 function guessCategory_(merchant, txs) {
-  for (var i = txs.length - 1; i >= 0; i--)   // same shop as last time (reviewed rows keep the shop name as payee)
-    if (txs[i].payee && txs[i].category && String(txs[i].payee).toLowerCase() === merchant.toLowerCase() && String(txs[i].memo).indexOf(REVIEW.trim()) !== 0) return txs[i].category;
+  var past = txs.filter(function (t) { return t.payee && t.category && String(t.payee).toLowerCase() === merchant.toLowerCase() && String(t.memo).indexOf(REVIEW.trim()) !== 0; });   // same shop as last time (reviewed rows keep the shop name as payee)
+  var mine = past.filter(function (t) { return !/^exclude/i.test(t.category); });   // a purchase shared with Exclude: suggest your half's category
+  if (past.length) return (mine.length ? mine : past).pop().category;
   for (var j = 0; j < CATEGORY.length; j++) if (CATEGORY[j][0].test(merchant)) return CATEGORY[j][1];
   return '';
 }
