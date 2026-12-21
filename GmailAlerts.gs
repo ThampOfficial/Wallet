@@ -95,7 +95,7 @@ function processAlerts_(dry) {
 
     var res = UrlFetchApp.fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'nocache=1&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
     var data = null; try { data = JSON.parse(res.getContentText()); } catch (e) {}
-    if (!data || data.role !== 'me' || !data.transactions) throw new Error('Could not read Wallet: ' + (!key ? 'API_KEY is empty' : data && data.message === 'unauthorized' ? 'API_KEY is not the Wallet access key (' + key.length + ' characters saved)' : data && data.role === 'p' ? 'API_KEY is the partner key, use your own' : 'HTTP ' + res.getResponseCode() + ', ' + (data ? 'reply has: ' + Object.keys(data).join(', ') : 'not a Wallet reply: ' + res.getContentText().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 150))));   // never add without the duplicate check
+    if (!data || data.role === 'p' || !data.transactions) throw new Error('Could not read Wallet: ' + (!key ? 'API_KEY is empty' : data && data.message === 'unauthorized' ? 'API_KEY is not the Wallet access key (' + key.length + ' characters saved)' : data && data.role === 'p' ? 'API_KEY is the partner key, use your own' : 'HTTP ' + res.getResponseCode() + ', ' + (data ? 'reply has: ' + Object.keys(data).join(', ') : 'not a Wallet reply: ' + res.getContentText().replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 150))));   // never add without the duplicate check
     var groups = expenseGroups_(data.transactions), tz = Session.getScriptTimeZone();
 
     todo.forEach(function (x) {
