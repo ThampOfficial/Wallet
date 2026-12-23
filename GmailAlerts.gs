@@ -35,10 +35,10 @@ var QUERY = 'from:infoalerts@scotiabank.com (subject:Authorization OR subject:"I
 
 function parseAlert_(subject, body) {
   var text = String(body || '').replace(/\s+/g, ' ');
-  var d = text.match(/ScotiaCard was used for an Interac Debit transaction of\s+\$\s?([\d,]+\.\d{2})/i);   // debit alerts name no shop and no card digits
+  var d = text.match(/Interac\W{0,6}\s*Debit\W{0,3}\s*transaction\s+of\s+(?:CAD\s*)?\$\s?([\d,]+\.\d{2})/i);   // debit alerts name no shop and no card digits
   if (d) return { amount: parseFloat(d[1].replace(/,/g, '')), currency: 'CAD', merchant: 'Interac Debit', account: DEBIT_ACCOUNT };
   var m = text.match(/(?:authorization|purchase)\b[^$.]{0,60}?\s(?:for|of)\s+(US)?\s?\$\s?([\d,]+\.\d{2})(?:\s?(USD|CAD))?\s+at\s+(.+?)\s+on\s+(?:account|card)\s+(\d{4})(?!\d)/i);
-  if (!m) return { error: 'wording not recognised' };
+  if (!m) return { error: 'wording not recognised: ' + text.replace(/^.*?(Hi |Your )/i, '$1').slice(0, 160) };
   if (!CARDS[m[5]]) return { error: 'unknown card ' + m[5] };
   return { amount: parseFloat(m[2].replace(/,/g, '')), currency: m[1] || /usd/i.test(m[3] || '') ? 'USD' : 'CAD', merchant: m[4].trim(), account: CARDS[m[5]] };
 }
