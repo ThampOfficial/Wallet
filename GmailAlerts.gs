@@ -20,6 +20,7 @@ var CARDS = {            // digits that appear in the email (first 4 or last 4) 
   '4537': 'Momentum Visa',   '1491': 'Momentum Visa',
   '4536': 'Scotia POM',      '8704': 'Scotia POM'
 };
+var DEBIT_ACCOUNT = 'Scotia POM';   // ScotiaCard (debit) purchases come out of this account
 var HANDLED_BY_SCHEDULE = [   // exact amounts only: a price change shows up for review
   { re: /^PHONEBOX/i, amount: 39.20 },
   { re: /^APPLE\.COM/i, amount: 33.59 }
@@ -30,10 +31,12 @@ var CATEGORY = [
   [/IMPARK|PARKING|PAYBYPHONE|EASYPARK/i, 'Transportation ► Parking'],
   [/SUSHI|RESTAURANT|CUISINE|JOLLIBEE|FOOD COURT|KATSU|CAFE|COFFEE/i, 'Food & Dining ► Restaurants']
 ];
-var QUERY = 'from:infoalerts@scotiabank.com subject:Authorization newer_than:4d';
+var QUERY = 'from:infoalerts@scotiabank.com (subject:Authorization OR subject:"Interac Debit") newer_than:4d';
 
 function parseAlert_(subject, body) {
   var text = String(body || '').replace(/\s+/g, ' ');
+  var d = text.match(/ScotiaCard was used for an Interac Debit transaction of\s+\$\s?([\d,]+\.\d{2})/i);   // debit alerts name no shop and no card digits
+  if (d) return { amount: parseFloat(d[1].replace(/,/g, '')), currency: 'CAD', merchant: 'Interac Debit', account: DEBIT_ACCOUNT };
   var m = text.match(/(?:authorization|purchase)\b[^$.]{0,60}?\s(?:for|of)\s+(US)?\s?\$\s?([\d,]+\.\d{2})(?:\s?(USD|CAD))?\s+at\s+(.+?)\s+on\s+(?:account|card)\s+(\d{4})(?!\d)/i);
   if (!m) return { error: 'wording not recognised' };
   if (!CARDS[m[5]]) return { error: 'unknown card ' + m[5] };
@@ -87,7 +90,7 @@ function processAlerts_(dry) {
       th.getMessages().forEach(function (msg) {
         var id = 'gm' + msg.getId(), at = msg.getDate();
         if (at < START || now - at > 4 * 864e5 || now - at < WAIT_MIN * 6e4 || done.indexOf(id) >= 0) return;
-        if (!/infoalerts@scotiabank\.com>?\s*$/i.test(msg.getFrom()) || !/authorization/i.test(msg.getSubject())) return;
+        if (!/infoalerts@scotiabank\.com>?\s*$/i.test(msg.getFrom()) || !/authorization|interac debit/i.test(msg.getSubject())) return;
         todo.push({ id: id, at: at, msg: msg });
       });
     });
