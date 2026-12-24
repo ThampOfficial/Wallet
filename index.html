@@ -738,12 +738,12 @@
     const ROLE = localStorage.getItem('wallet_role') || 'me', PARTNER = ROLE === 'p';
     function applyRole(r) {
         if (r === ROLE) return;
-        ['wallet_offline_transactions', 'wallet_masked_tx', 'wallet_outbox', 'wallet_settings_kts', 'wallet_settings_base', 'wallet_trash', 'wallet_seed_vals', 'wallet_owner_view', 'wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast', 'wallet_retire_v1', 'wallet_mw_seed', 'wallet_rates_v3'].forEach(k => localStorage.removeItem(k));
+        ['wallet_offline_transactions', 'wallet_masked_tx', 'wallet_outbox', 'wallet_settings_kts', 'wallet_settings_base', 'wallet_trash', 'wallet_private', 'wallet_seed_vals', 'wallet_owner_view', 'wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast', 'wallet_retire_v1', 'wallet_mw_seed', 'wallet_rates_v3'].forEach(k => localStorage.removeItem(k));
         localStorage.setItem('wallet_role', r); location.reload();
     }
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
-    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'].concat(PARTNER ? [] : ['wallet_trash']);   // her trash stays on her own device
+    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'].concat(PARTNER ? [] : ['wallet_trash', 'wallet_private']);   // her trash stays on her own device; wallet_private = your built-in lists, never sent to her
     let settingsReady = false, applyingRemote = false, booted = false, settingsPushTimer = null;
     const _rawSetItem = Storage.prototype.setItem;
     const isEmptyVal = v => v === null || v === undefined || ['', '{}', '[]', 'null'].includes(String(v).trim());
@@ -762,7 +762,7 @@
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b46';
+    const APP_BUILD = 'b47';
     let settingsMsg = '';
     const genId = () => (PARTNER ? 'pw' : 'w') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
@@ -856,7 +856,7 @@
                 if (!d || d.status === 'error' || !d.settings) { settingsMsg = 'Settings sync OFF: paste the new Code.gs and redeploy'; setSyncStatus('Synced'); return; }   // old script or error: leave everything alone
                 let remote = {};
                 try { remote = d.settings.json ? JSON.parse(d.settings.json) : {}; } catch (e) { return; }
-                const kts = getKts(), base = getBase(), seedVals = Object.assign({ wallet_subaccounts_map: JSON.stringify(MW_GROUPS) }, JSON.parse(localStorage.getItem('wallet_seed_vals') || '{}')), take = {};
+                const kts = getKts(), base = getBase(), seedVals = Object.assign({ wallet_subaccounts_map: JSON.stringify(PRIV.groups) }, JSON.parse(localStorage.getItem('wallet_seed_vals') || '{}')), take = {};
                 let needPush = false;
                 const push = (k, r) => { kts[k] = Math.max(kts[k] || 0, Date.now(), ((r && r.ts) || 0) + 1); needPush = true; };   // must be newer than the script's copy to be accepted
                 SYNC_KEYS.forEach(k => {
@@ -879,9 +879,9 @@
                     if (r && (r.ts > lt) && !(!isEmptyVal(lv) && isEmptyVal(r.v) && (lt === 0 || emptied))) take[k] = r;
                     else if (!isEmptyVal(lv)) { push(k, r); base[k] = r ? r.v : null; }
                 });
-                if (!PARTNER && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && !take.wallet_subaccounts_map) {
+                if (!PARTNER && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && !take.wallet_subaccounts_map && !isEmptyVal(JSON.stringify(PRIV.groups))) {
                     // groups are gone everywhere: put the starter groups back (and upload them) so accounts are not all "Unassigned"
-                    take.wallet_subaccounts_map = { v: JSON.stringify(MW_GROUPS), ts: 0, merged: true, r: remote.wallet_subaccounts_map };
+                    take.wallet_subaccounts_map = { v: JSON.stringify(PRIV.groups), ts: 0, merged: true, r: remote.wallet_subaccounts_map };
                 }
                 SYNC_KEYS.forEach(k => { if (!remote[k] && base[k] === undefined) base[k] = null; });   // null = the script had nothing for this key yet
                 const keys = Object.keys(take);
@@ -904,6 +904,7 @@
     // settings changed on another device: put them on screen without reloading the page
     function reloadSettings() {
         const j = (k, dflt) => { try { return JSON.parse(localStorage.getItem(k)) || dflt; } catch (e) { return dflt; } };
+        loadPrivate();
         subAccountsData = j('wallet_subaccounts_map', {}); categoriesData = j('wallet_categories_map', {}); currenciesData = j('wallet_currencies_map', currenciesData);
         defaultCurrency = localStorage.getItem('wallet_default_currency') || 'THB'; budgetData = j('wallet_budgets_data', []); scheduleData = j('wallet_schedule_data', []); accountFlags = j('wallet_acc_flags', {});
         applyAccountRenames(); seedCategoriesFromTx();
@@ -928,10 +929,7 @@
     let pieChartInstance = null;
     let stackedChartInstance = null;
 
-    let subAccountsData = JSON.parse(localStorage.getItem('wallet_subaccounts_map')) || (PARTNER ? {} : {
-        "SCOTIA": ["Scotia POM", "Momentum master", "Momentum Visa", "Scotia Saving", "iTrade"],
-        "Wealth Simple": ["Cash", "TFSA"]
-    });
+    let subAccountsData = JSON.parse(localStorage.getItem('wallet_subaccounts_map')) || {};
 
     let categoriesData = JSON.parse(localStorage.getItem('wallet_categories_map')) || {
         "Shopping": ["Clothes", "Technology", "Gifts"],
@@ -952,32 +950,25 @@
     let scheduleData = JSON.parse(localStorage.getItem('wallet_schedule_data')) || [];
     let accountExpandState = JSON.parse(localStorage.getItem('wallet_acc_expand')) || {};
 
-    // ---- one-time setup: account groups copied from the user's MoneyWiz, plus the CAD budget ----
-    const MW_GROUPS = {"Cash": ["Sold", "CAD Cash"], "Scotia": ["Scotia POM", "Scotia Saving", "Momentum Visa", "Momentum master", "ExtraCad", "iTrade"], "Wealth Simple": ["Pom", "Flight Ticket", "Vacation", "Exam 19000", "TFSA", "FHSA Home", "RRSP", "Non-registered"], "Wealth One": ["GIC 5 Years", "Saving 0001"], "Canada": ["Youtrip CAD", "Thai"], "Credit Cards": ["Krungsri First Choice", "Krungsri Now", "Citi Rewards", "UOB Tmrw", "SCB M", "Homepro", "Oce Siam"], "Krungsri Online": ["Krungsri SPK", "Krungsri kept", "Kept PP"], "Kasikornbank": ["Kbank CPK", "Kbank CTW", "K Bank Pomearn", "Kasikorn 1.5%for Trip", "Youtrip", "Second Hand", "PomFern"], "Siam Commercial Bank (Thailand)": ["Siam Commercial Bank (Thailand) - xxxx1538", "SCB 1.5%"], "KRUNGTHAI BANK (Thailand)": ["Krungthai CPK", "Travel Card"], "ประกัน": ["ออมสิน ทิพย 2021 15/10", "อาคเนย์ 2021 10/1", "Bangkok Life 10/1 2022", "Bangkok Life 10/1 2023", "FWD Reclaim Recare", "Krungthai Axa Hishield โรคร้ายแรง"], "GSB": ["GSB CTW", "GSB สลากออนไลน์"], "TTB": ["ME SAVE 8170 1.5%", "Saving"], "Foreign Currency": ["Mom Safe", "Yen Cash", "MUFG japan", "USD Cash", "AUD Cash", "HK Cash", "Euro Cash"], "Fund": ["Provident Fund SCB", "เป๋าตัง ออมทอง", "Finnomena", "หุ้นกู้/ จบแล้ว ไทยบุรี แม่ให้400k", "Alstom Stock", "เป๋าตัง สบม พันธบัตร", "Binance", "Dime", "Fundii / Odinii"], "From Mom": ["BBl Stock", "Digital Salak", "Egat  SC 2.7%", "GSB Salak", "Krungsri Mutual Fund", "พันธบัตร รุ่นออมอุ่นใจ 7ปี", "สลาก ธอส", "ออมทรัพย์มีแต่ได้ XXX966838X", "KMyfund", "พันธบัตรออมทรัพย์ 3.4% กรุงไทย", "พันธบัตรออมทรัพย์ 3.4% กสิกร", "SCG หุ้น", "หุ้นกู้ True 25"], "GH Bank": ["ธอส"], "UOB": ["Tmrw", "UOB SG"], "CIMB": ["CIMB 1.88%", "CIMB Chill D Max 2.88%"], "Alpha Saving": ["Alpha 2% 500k"], "From Dad": ["ประกัน Alliance 2024 2/10"], "Trade": ["PI", "GMI ZAB 10000$", "GMI Currency 1000$ 2990", "Joynavee 52400$", "Atfx", "Zab"], "Trade Done": ["❌❌Exness 1st EA 4999 10000$", "VT Market  9425€", "🥲FLT 5000$", "❌❌ Forex Winpen Infinox $10000", "❌❌Zfx fx S 15000$", "❌ Roboforex - K Mai 20000$", "❌Robo Master 10000$", "❌VT fxfather", "❌Fullerton EA Hawk 4415$ 5390", "❌❌IC Market", "❌❌ FLT RBK 9500$", "Fullerton 8800$", "Maxtrarich Baby 20,000$", "Robo Mai New", "Roboforex Nong 10500$"], "Lend": ["AI"], "Obsoleted": ["extra", "Fern", "Thai Cash"], "LH Bank": ["LHB You"]};
-    if (PARTNER) ['wallet_mw_seed', 'wallet_rates_v3', 'wallet_sched_axa_v1', 'wallet_sched_fwd_v1', 'wallet_sched_oms_v1', 'wallet_sched_oms_v2'].forEach(k => localStorage.setItem(k, '1'));   // your starter data never goes onto her device
-    if (localStorage.getItem('wallet_mw_seed') !== '1') {
-        const seededKeys = ['wallet_subaccounts_map', 'wallet_currencies_map'];
-        subAccountsData = MW_GROUPS;
-        localStorage.setItem('wallet_subaccounts_map', JSON.stringify(subAccountsData));
-        const extraRates = { JPY: 0.23, AUD: 23.5, HKD: 4.6, SGD: 27.0, CAD: 26.5 };   // THB per unit, approximate: edit in Settings
-        Object.keys(extraRates).forEach(c => { if (currenciesData[c] === undefined) currenciesData[c] = extraRates[c]; });
-        localStorage.setItem('wallet_currencies_map', JSON.stringify(currenciesData));
-        if (!budgetData.length) {
-            budgetData = [{ title: 'CAD', group: '', period: 'Monthly', startDate: '2025-11-01', amount: 3500, currency: 'CAD', rollover: true, repeat: true, every: 1, unit: 'month', carryAdjust: 5614, excludeAccs: [], excludeCats: ['Exclude ► Other', 'Exclude  Other'] }];
-            localStorage.setItem('wallet_budgets_data', JSON.stringify(budgetData)); seededKeys.push('wallet_budgets_data');
-        }
-        // MoneyWiz leaves these two out of their group's total
-        if (!localStorage.getItem('wallet_acc_flags')) { localStorage.setItem('wallet_acc_flags', JSON.stringify({ 'S:Alstom Stock': { grp: false }, 'S:Fullerton 8800$': { grp: false } })); seededKeys.push('wallet_acc_flags'); }
-        const sv = {}; seededKeys.forEach(k => { sv[k] = localStorage.getItem(k); });
-        localStorage.setItem('wallet_seed_vals', JSON.stringify(sv));
-        localStorage.setItem('wallet_mw_seed', '1');
+    // ---- Your own lists (deposits, bonds, insurance, holdings, account groups, birthday) are not in this file: the repo is public.
+    // They live in the script's settings under 'wallet_private' and arrive with the settings sync; only the admin key can read them. ----
+    let PRIV, INT_SEED, INT_HOLD_SEED, INT_HOLD_CCY_SEED, RET_SEED, RET_SEED_P, ACC_RENAMES;
+    const RET_DEFAULT = { birth: '1995-01-01', target: 60, life: 85, spend: 50000, infl: 2.5, mkt: 4, pensions: [] };
+    function loadPrivate() {
+        let d = null; try { d = PARTNER ? null : JSON.parse(localStorage.getItem('wallet_private')); } catch (e) {}
+        PRIV = Object.assign({ groups: {} }, d);
+        INT_SEED = PRIV.interest || []; INT_HOLD_SEED = PRIV.hold || {}; INT_HOLD_CCY_SEED = PRIV.holdCcy || {};
+        RET_SEED = PRIV.ret || RET_DEFAULT; RET_SEED_P = PRIV.retP || RET_DEFAULT; ACC_RENAMES = PRIV.renames || {};
     }
+    loadPrivate();
 
-    // one-time: exchange rates (THB per 1 unit) calibrated to MoneyWiz's figures: CAD from its budget totals (฿217,783 / $9,114), the rest fitted so Foreign Currency = ฿123,096
+    // new device: starter exchange rates (THB per 1 unit). Not stamped as an edit, so the rates saved in the script always win.
     if (localStorage.getItem('wallet_rates_v3') !== '1') {
-        Object.assign(currenciesData, { THB: 1.0, CAD: 23.8955, USD: 33.0, EUR: 38.4, JPY: 0.2177, AUD: 21.5, HKD: 4.25, SGD: 25.5 });
-        localStorage.setItem('wallet_currencies_map', JSON.stringify(currenciesData));
-        const k = getKts(); k.wallet_currencies_map = Date.now(); setKts(k);   // newer than any older copy on the server, so it is not overwritten
+        if (!localStorage.getItem('wallet_currencies_map')) {
+            Object.assign(currenciesData, { THB: 1.0, CAD: 23.8955, USD: 33.0, EUR: 38.4, JPY: 0.2177, AUD: 21.5, HKD: 4.25, SGD: 25.5 });
+            const v = JSON.stringify(currenciesData); _rawSetItem.call(localStorage, 'wallet_currencies_map', v);
+            localStorage.setItem('wallet_seed_vals', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('wallet_seed_vals') || '{}'), { wallet_currencies_map: v })));
+        }
         localStorage.setItem('wallet_rates_v3', '1');
     }
 
@@ -1035,7 +1026,7 @@
 
     // Interest rates no longer live in account names (they go stale): rename these everywhere, once the Google Sheet has the new names.
     // Safe to run on every load and after every sync: renaming is idempotent.
-    const ACC_RENAMES = { 'CIMB 1.88%': 'CIMB Speed D', 'CIMB Chill D Max 2.88%': 'CIMB Chill D', 'ME SAVE 8170 1.5%': 'ME SAVE 8170', 'SCB 1.5%': 'SCB Online', 'Egat  SC 2.7%': 'Egat SC', 'Egat SC 2.7%': 'Egat SC', 'Alpha 2% 500k': 'Alpha 500k' };
+    // (the list itself is ACC_RENAMES, from wallet_private)
     const accRn = n => (typeof n === 'string' && Object.prototype.hasOwnProperty.call(ACC_RENAMES, n.trim())) ? ACC_RENAMES[n.trim()] : n;
     function renameTxList(list) {
         let ch = false;
@@ -1071,74 +1062,10 @@
     }
     applyAccountRenames();
 
-    // one-time: yearly premium for the Krungthai Axa iShield 20/85 policy (31,120 x 20 years, first paid 30 Oct 2025)
-    if (localStorage.getItem('wallet_sched_axa_v1') !== '1') {
-        if (!scheduleData.some(x => String(x.title || '').indexOf('iShield') >= 0)) {
-            scheduleData.push({ title: 'เบี้ยประกัน Krungthai Axa iShield 20/85 (ถึง ต.ค. 2044)', account: 'Krungsri First Choice', type: 'Transfer', category: 'Transfer', transferTo: 'Krungthai Axa Hishield โรคร้ายแรง', frequency: 'Yearly', startDate: '2026-10-30', endDate: '2044-10-30', amount: 31120, currency: 'THB' });
-            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
-        }
-        localStorage.setItem('wallet_sched_axa_v1', '1');
-    }
-    // one-time: yearly premium for the FWD policy (last paid 13 Nov 2026, from Krungsri SPK)
-    if (localStorage.getItem('wallet_sched_fwd_v1') !== '1') {
-        if (!scheduleData.some(x => String(x.title || '').indexOf('FWD') >= 0)) {
-            scheduleData.push({ title: 'เบี้ยประกัน FWD (ถึง พ.ย. 2092)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'FWD Reclaim Recare', frequency: 'Yearly', startDate: '2027-11-13', endDate: '2092-11-13', amount: 6694, currency: 'THB' });
-            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
-        }
-        localStorage.setItem('wallet_sched_fwd_v1', '1');
-    }
-    // one-time: stop the ออมสิน ทิพย premium schedule after the 10th payment (28 Aug 2030)
-    if (localStorage.getItem('wallet_sched_oms_v2') !== '1') {
-        scheduleData.forEach(x => { if (String(x.title || '').indexOf('ออมสิน ทิพย') >= 0 && !x.endDate) x.endDate = '2030-08-28'; });
-        localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
-        localStorage.setItem('wallet_sched_oms_v2', '1');
-    }
-    // one-time: yearly premium for the ออมสิน ทิพย policy (10 premiums of 50,000; 6 paid, last one due in 2030), paid from Krungsri SPK like the last two
-    if (localStorage.getItem('wallet_sched_oms_v1') !== '1') {
-        if (!scheduleData.some(x => String(x.title || '').indexOf('ออมสิน ทิพย') >= 0)) {
-            scheduleData.push({ title: 'เบี้ยประกัน ออมสิน ทิพย (งวดสุดท้าย ส.ค. 2030)', account: 'Krungsri SPK', type: 'Transfer', category: 'Transfer', transferTo: 'ออมสิน ทิพย 2021 15/10', frequency: 'Yearly', startDate: '2027-08-28', endDate: '2030-08-28', amount: 50000, currency: 'THB' });
-            localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
-        }
-        localStorage.setItem('wallet_sched_oms_v1', '1');
-    }
-
     /* ---------------- Interest (step 1: read-only) ----------------
        Balances always come from the Wallet account of the same name; only the interest details below are kept here.
        k: dep | bond | govt | ins | lot | fund | gold.  r = rate %/yr (null = none), t = tax %, s/e = start/end, cf = coupons per year,
        pay = fixed payouts [date, amount, 'i' interest | 'p' principal]; m = monthly payout [from, to, amount]. */
-    const INTEREST_SEED = [
-        { k: 'dep', a: 'Krungsri kept', r: 1, t: 15 }, { k: 'dep', a: 'CIMB Speed D', r: 1.05, t: 15 }, { k: 'dep', a: 'CIMB Chill D', r: 0.5, t: 15 },
-        { k: 'dep', a: 'SCB Online', r: 1.5, t: 15 }, { k: 'dep', a: 'ME SAVE 8170', r: 0.5, t: 15 }, { k: 'dep', a: 'Tmrw', r: 0.1, t: 15 },
-        { k: 'dep', a: 'UOB SG', r: 0.1, t: 0 }, { k: 'dep', a: 'Egat SC', r: 2.7, t: 15 },
-        { k: 'dep', a: 'Pom', r: 2.5, t: 0 }, { k: 'dep', a: 'Vacation', r: 2.5, t: 0 }, { k: 'dep', a: 'Exam 19000', r: 2.5, t: 0 }, { k: 'dep', a: 'Flight Ticket', r: 2.5, t: 0 },
-        { k: 'dep', a: 'GIC 5 Years', r: 4.45, t: 0, s: '2026-10-30', e: '2031-10-30' }, { k: 'dep', a: 'Saving 0001', r: 2.85, t: 0 },
-        { k: 'dep', a: 'Alpha 500k', r: null }, { k: 'dep', a: 'RRSP', r: null }, { k: 'dep', a: 'TFSA', r: null }, { k: 'dep', a: 'FHSA Home', r: null },
-        { k: 'bond', a: 'หุ้นกู้ True 25', r: 3.4, t: 15, s: '2025-10-01', e: '2030-10-05', cf: 2 },
-        { k: 'govt', a: 'พันธบัตรออมทรัพย์ 3.4% กรุงไทย', r: 3.4, t: 0, s: '2024-03-14', e: '2034-03-14', cf: 4 },
-        { k: 'govt', a: 'พันธบัตรออมทรัพย์ 3.4% กสิกร', r: 3.4, t: 15, s: '2024-08-22', e: '2034-08-22', cf: 4 },
-        { k: 'govt', a: 'พันธบัตร รุ่นออมอุ่นใจ 7ปี', r: 2.7, t: 15, s: '2023-05-18', e: '2030-05-18', cf: 4 },
-        { k: 'govt', a: 'SCG หุ้น', r: 3.3, t: 15, s: '2024-10-25', e: '2028-10-01', cf: 4 },
-        { k: 'ins', a: 'ประกัน Alliance 2024 2/10', e: '2034-05-01', pay: [['2025-11-01', 6061, 'i'], ['2026-11-01', 6062, 'i'], ['2027-11-01', 6061, 'i'], ['2028-11-01', 6061, 'i'], ['2029-11-01', 6061, 'i'], ['2030-11-01', 6061, 'i'], ['2031-11-01', 6061, 'i'], ['2033-01-02', 6061.6, 'i'], ['2033-11-02', 6061, 'i'], ['2034-05-01', 66667, 'p'], ['2034-12-31', 600000, 'p'], ['2035-01-02', 6061, 'i']] },
-        { k: 'ins', a: 'ออมสิน ทิพย 2021 15/10', e: '2036-10-01', pay: [['2036-10-01', 500000, 'p']] },
-        { k: 'ins', a: 'Bangkok Life 10/1 2022', e: '2032-11-01', pay: [['2032-11-01', 50000, 'p']] },
-        { k: 'ins', a: 'Bangkok Life 10/1 2023', e: '2033-11-02', pay: [['2033-11-02', 50000, 'p']] },
-        { k: 'ins', a: 'อาคเนย์ 2021 10/1', e: '2031-11-02', pay: [['2031-11-02', 100000, 'p']] },
-        { k: 'ins', a: 'FWD Reclaim Recare', s: '2025-11-13', e: '2093-11-13', endAge: 99, mat: 107300, prem: { amt: 6694, n: 68 }, sv: [0,400,1300,2200,3200,4300,5500,6500,7600,8600,9800,10900,12100,13300,14500,15800,17100,18500,19900,21300,22800,24300,25800,27400,29000,30700,32300,34100,35800,37600,39500,41300,43200,45100,47000,49000,50900,52900,54800,56700,58600,60500,62300,64100,65800,67500,69100,70700,72300,73800,75200,76600,78000,79300,80700,82000,83200,84500,85700,86900,88000,89100,90300,91600,93100,95000,97700,102000], pay: [['2093-11-13', 107300, 'p']], note: 'FWD ตลอดชีพ: ทุนเสียชีวิต 102,000 · เบี้ยหลัก 1,547/ปี (เบี้ยที่โอนจริง 6,694/ปี รวมสัญญาเพิ่มเติม) · จ่าย 68 ปี · ครบสัญญาอายุ 99 ได้ 107,300 · นับแค่ทุน ไม่นับมูลค่าเวนคืน' }, { k: 'ins', a: 'Krungthai Axa Hishield โรคร้ายแรง', s: '2025-10-30', e: '2079-10-30', prem: { amt: 31120, n: 20 }, sv: [0,10000,32000,54000,78000,104000,133000,157000,182000,207000,234000,261000,288000,317000,346000,376000,406000,438000,471000,504000,516000,528000,540000,553000,565000,578000,591000,604000,617000,630000,643000,656000,669000,682000,695000,708000,721000,733000,746000,758000,771000,783000,796000,809000,823000,837000,852000,868000,885000,904000,924000,946000,971000,1000000], pay: [['2079-10-30', 1000000, 'p']], note: 'iShield 20/85: ทุน 1,000,000 · จ่ายเบี้ย 20 ปี · คุ้มครองโรคร้ายแรงถึงอายุ 85 · มีมูลค่าเวนคืนตามตาราง (ปีที่ 54 = 1,000,000) · ในแผนเกษียณนับแค่ทุน (เบี้ยที่จ่ายแล้ว) ไม่นับมูลค่าเวนคืน' },
-        { k: 'lot', a: 'สลาก ธอส', e: '2030-07-06', m: ['2025-07-16', '2030-06-16', 110], pay: [['2030-07-06', 500000, 'p']] },
-        { k: 'lot', a: 'GSB Salak', e: '2030-05-11', m: ['2025-05-16', '2030-03-16', 500], pay: [['2030-05-11', 1000000, 'p']] },
-        { k: 'lot', a: 'GSB สลากออนไลน์' }, { k: 'lot', a: 'Digital Salak' },
-        { k: 'fund', a: 'Dime' }, { k: 'fund', a: 'iTrade' }, { k: 'fund', a: 'Finnomena' }, { k: 'fund', a: 'Krungsri Mutual Fund' }, { k: 'fund', a: 'KMyfund' },
-        { k: 'fund', a: 'BBl Stock' }, { k: 'fund', a: 'Binance' }, { k: 'fund', a: 'Fundii / Odinii' }, { k: 'fund', a: 'Alstom Stock' }, { k: 'fund', a: 'Provident Fund SCB' },
-        { k: 'gold', a: 'เป๋าตัง ออมทอง' }
-    ];
-    // per-holding detail from the interest notebook (prices as of 2 Nov 2026)
-    const INT_SEED = PARTNER ? [] : INTEREST_SEED;
-    const INT_HOLD_SEED = PARTNER ? {} : {
-        'Dime': [['GOOGL', 16.3254416, 278.99], ['O', 55.614917, 57.58], ['NVDA', 15.0928401, 202.06], ['AMZN', 9.7242192, 245.63], ['MSFT', 4.326972, 507.12], ['MTS-GOLD (1 oz)', 0.3951, 3945.4]],
-        'iTrade': [['CA', 50, 27.2], ['JEPQ', 50, 27.2], ['RY', 8, 53.87], ['XEQT', 20, 44.69], ['ZSP', 5, 115.6]],
-        'เป๋าตัง ออมทอง': [['ทอง 99.99% (1 oz)', 1, 3883.27], ['ทอง 96.5% (1 BG)', 1, 1835.29]]
-    };
-    const INT_HOLD_CCY_SEED = PARTNER ? {} : { 'Dime': 'USD', 'iTrade': 'CAD', 'เป๋าตัง ออมทอง': 'USD' };
     const INT_KINDS = [['dep', 'เงินฝาก', '🏦'], ['bond', 'หุ้นกู้', '📄'], ['govt', 'พันธบัตร', '🏛️'], ['ins', 'ประกัน', '🛡️'], ['lot', 'สลาก', '🎟️'], ['fund', 'กองทุน / หุ้น', '📈'], ['gold', 'ทอง', '🪙']];
     let intView = '';   // '' = home, otherwise a kind
 
@@ -1216,10 +1143,7 @@
         return `<div class="int-row" style="cursor:pointer;" onclick="goAccount(${jsArg(it.a)})"><span>${esc(it.a)}<span class="sub">${esc(bits.join(' · ') || (it.k === 'dep' ? 'ไม่มีดอกเบี้ย' : ''))}</span></span><span style="text-align:right;">${i.nat.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(i.main)} <span style="padding:2px 6px;" onclick="event.stopPropagation(); intOpenEdit(${jsArg(it.a)})">✏️</span></span></div>`;
     }
 
-    /* ---- Retirement (settings copied from the interest notebook, profile 1) ---- */
-    const RET_SEED_P = { birth: '1997-01-26', target: 60, life: 85, spend: 50000, infl: 2.5, mkt: 4, pensions: [] };
-    const RET_SEED = { birth: '1994-03-07', target: 60, life: 85, spend: 80000, infl: 2.5, mkt: 4,
-        pensions: [{ n: 'ประกันสังคม', amt: 58845, ccy: 'THB', age: 65, kind: 'l' }, { n: 'CPP', amt: 35, ccy: 'CAD', age: 65, kind: 'm' }] };
+    /* ---- Retirement ---- */
     function retCalc(W, g, f, n, N, S, pv) {
         const mr = Math.pow((1 + g) / (1 + f), 1 / 12) - 1, Wr = W / Math.pow(1 + f, n / 12);
         const ann = (i, k) => i === 0 ? k : (1 - Math.pow(1 + i, -k)) / i, fva = (i, k) => i === 0 ? k : (Math.pow(1 + i, k) - 1) / i;
@@ -1236,6 +1160,7 @@
         if (ownerView === 'all') return `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><p style="font-size:13px; color:var(--text-muted);">แผนเกษียณคิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบนเพื่อดู</p></div>`;
         M = Object.assign({}, M, { items: M.items.filter(i => !i.x) });   // protection-only policies are not money you will get back
         const RET = retCfg();
+        if (RET.noBirth) return NO_BIRTH;
         const b = intParse(RET.birth), f = RET.infl / 100, S = RET.spend, today = M.today;
         const earn = M.items.filter(x => x.r && x.info.thb > 0), ep = earn.reduce((a, x) => a + x.info.thb, 0);
         const g = ep > 0 ? earn.reduce((a, x) => a + x.info.thb * x.r * (1 - (x.t || 0) / 100), 0) / ep / 100 : 0;
@@ -1334,7 +1259,7 @@
         el.innerHTML = `<div class="card" style="margin-bottom:10px;"><h3 style="display:flex; justify-content:space-between;">💰 Interest<button class="btn" style="width:auto; padding:4px 10px; font-size:12px; background:var(--text-muted);" onclick="intOpenEdit(${jsArg(name)})">แก้ไข</button></h3>${rows.map(r => `<div class="int-row"><span style="color:var(--text-muted);">${esc(r[0])}</span><span>${esc(String(r[1]))}</span></div>`).join('')}</div>`;
     }
 
-    /* ---- Interest data you can edit in the app (synced as one key; only your changes are stored on top of the built-in list) ---- */
+    /* ---- Interest data you can edit in the app (synced as one key; only your changes are stored on top of the wallet_private list) ---- */
     const INT_KEY = 'wallet_interest_data';
     function intData() {
         let d = {}; try { d = JSON.parse(localStorage.getItem(INT_KEY) || '{}') || {}; } catch (e) {}
@@ -1343,12 +1268,15 @@
     function intSave(d) { localStorage.setItem(INT_KEY, JSON.stringify(d)); }
     function getInterest() {
         const d = intData();
-        return INT_SEED.filter(x => !d.del.includes(x.a)).map(x => d.ov[x.a] ? Object.assign({}, x, d.ov[x.a]) : x).concat(d.add.filter(x => !d.del.includes(x.a)));
+        const own = {}; d.add.forEach(x => { own[x.a] = x; });   // the same name in both lists is one item
+        return INT_SEED.filter(x => !d.del.includes(x.a)).map(x => Object.assign({}, x, d.ov[x.a], own[x.a])).concat(d.add.filter(x => !d.del.includes(x.a) && !INT_SEED.some(y => y.a === x.a)));
     }
     function getHold(n) { const d = intData(); return d.hold[n] !== undefined ? d.hold[n] : INT_HOLD_SEED[n]; }
     function getHoldCcy(n) { const d = intData(); return d.holdCcy[n] || INT_HOLD_CCY_SEED[n] || 'THB'; }
+    const NO_BIRTH = `<div class="card" style="margin-top:12px;"><h3>🌴 เกษียณได้เมื่อไร</h3><p style="font-size:13px; color:var(--text-muted); margin-bottom:8px;">ใส่วันเกิดก่อน แล้วจะคำนวณให้</p><button class="btn" onclick="intOpenRet()">ใส่วันเกิด</button></div>`;
     function retCfg() {
         const d = intData(), c = ownerView === 'p' ? Object.assign({}, RET_SEED_P, d.retP || {}) : Object.assign({}, RET_SEED, d.ret || {});
+        c.noBirth = ownerView === 'p' ? !(d.retP || PRIV.retP) : !(d.ret || PRIV.ret);
         c.pensions = (c.pensions || []).map(p => p.kind ? p : Object.assign({}, p, { kind: p.n === 'ประกันสังคม' ? 'l' : 'm' }));   // older saves had no kind
         return c;
     }
@@ -1406,7 +1334,7 @@
     function intOpenRet() {
         const R = retCfg(), f = (id, label, v, type, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input id="${id}" type="${type || 'number'}" ${extra || 'step="any"'} value="${esc(v)}" style="width:100%; margin-top:2px;"></label>`;
         document.getElementById('int-modal-box').innerHTML = `<h3 style="margin-bottom:10px;">⚙️ ตั้งค่าแผนเกษียณ</h3>
-            ${f('ier-birth', 'วันเกิด', R.birth, 'date', '')}${f('ier-target', 'อยากเกษียณตอนอายุ', R.target)}${f('ier-life', 'คาดว่าจะอยู่ถึงอายุ', R.life)}${f('ier-spend', 'ใช้เดือนละ (THB, เงินวันนี้)', R.spend)}${f('ier-infl', 'เงินเฟ้อ % ต่อปี', R.infl)}${f('ier-mkt', 'กองทุน/ทอง โตปีละ %', R.mkt)}
+            ${f('ier-birth', 'วันเกิด', R.noBirth ? '' : R.birth, 'date', '')}${f('ier-target', 'อยากเกษียณตอนอายุ', R.target)}${f('ier-life', 'คาดว่าจะอยู่ถึงอายุ', R.life)}${f('ier-spend', 'ใช้เดือนละ (THB, เงินวันนี้)', R.spend)}${f('ier-infl', 'เงินเฟ้อ % ต่อปี', R.infl)}${f('ier-mkt', 'กองทุน/ทอง โตปีละ %', R.mkt)}
             <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">บำนาญรัฐ (จำนวนเงินในค่าเงินวันนี้ / อายุที่เริ่มได้ / ทุกเดือนหรือครั้งเดียว)</div><div id="ier-pens">${R.pensions.map(iemPenRow).join('')}</div><button type="button" class="btn" style="background:var(--text-muted); margin-bottom:8px;" onclick="document.getElementById('ier-pens').insertAdjacentHTML('beforeend', iemPenRow())">＋ เพิ่มบำนาญ</button>
             <div style="display:flex; gap:8px;"><button class="btn" onclick="intSaveRet()">บันทึก</button><button class="btn" style="background:var(--text-muted);" onclick="intCloseModal()">ยกเลิก</button></div>`;
         document.getElementById('int-modal').classList.add('active');
@@ -3135,6 +3063,7 @@
         const root = document.getElementById('forecast-root'); if (!root) return;
         const bar = ownerBarHtml();
         if (ownerView === 'all') { root.innerHTML = `<h2>Forecast</h2>${bar}<div class="card"><p style="font-size:13px; color:var(--text-muted);">Forecast คิดรายคน เลือก "เรา" หรือ "แฟน" ด้านบน (เงินเดือนของแต่ละคนจะแยกกัน)</p></div>`; return; }
+        if (retCfg().noBirth) { root.innerHTML = `<h2>Forecast</h2>${bar}${NO_BIRTH}`; return; }
         const M = fcModel(), C = M.C, R = M.RET, fm = intFmt, cur = Object.keys(currenciesData);
         const inp = (k, label, v, extra) => `<label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:8px;">${label}<input type="number" step="any" value="${esc(v)}" ${extra || ''} onchange="fcSetField('${k}', this.value)" style="width:100%; margin-top:2px;"></label>`;
         const head = M.early ? (M.early.m === 0 ? 'เกษียณได้เลยตอนนี้' : `เกษียณได้ตอนอายุ ${Math.floor(Math.round((M.ageNow + M.early.m / 12) * 12) / 12)} ปี ${Math.round((M.ageNow + M.early.m / 12) * 12) % 12} เดือน`) : 'ยังไม่พอจนถึงอายุ ' + R.life;
