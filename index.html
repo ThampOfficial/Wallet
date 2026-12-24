@@ -334,6 +334,13 @@
         </div>
 
         <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div><h3 style="margin:0;">🗑️ ถังขยะ</h3><div id="trash-count" style="font-size:12px; color:var(--text-muted); margin-top:4px;"></div></div>
+                <button class="btn" style="width: auto; padding: 8px 14px; font-size: 13px;" onclick="openTrash()">เปิดดู</button>
+            </div>
+        </div>
+
+        <div class="card">
             <h3>Webhook Configuration</h3>
             <div class="form-group">
                 <label for="webhook-url-input">Google Apps Script Webhook URL</label>
@@ -363,7 +370,10 @@
 
 <div id="all-tx-modal" class="modal-overlay">
     <div class="modal-box" style="max-width: 600px;">
-        <h3 id="all-tx-modal-title" style="margin-bottom: 12px;">All Transactions</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+            <h3 id="all-tx-modal-title" style="margin:0;">All Transactions</h3>
+            <button type="button" class="btn" style="width:auto; padding:6px 12px; font-size:13px; background:var(--text-muted); white-space:nowrap;" onclick="closeAllTransactionsModal(); openTrash()">🗑️ ถังขยะ</button>
+        </div>
         <div style="overflow-x: auto; max-height: 60vh;">
             <table>
                 <thead>
@@ -376,6 +386,22 @@
         </div>
         <div style="margin-top: 16px;"><button class="btn" onclick="closeAllTransactionsModal()">Close</button></div>
     </div>
+</div>
+
+<!-- Trash: deleted transactions, kept for 30 days -->
+<div id="trash-modal" class="modal-overlay">
+    <div class="modal-box" style="max-width: 550px;">
+        <div style="position:sticky; top:-20px; z-index:2; background:var(--card-bg); margin:-20px -20px 8px; padding:14px 20px 10px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border);">
+            <h3 style="margin:0; flex:1; font-size:15px;">🗑️ ถังขยะ</h3>
+            <button type="button" onclick="closeTrash()" style="border:none; background:var(--primary); color:#fff; border-radius:10px; padding:8px 16px; font-weight:600; cursor:pointer;">Close</button>
+        </div>
+        <p style="margin:0 0 4px; font-size:12px; color:var(--text-muted);">รายการที่ลบเก็บไว้ 30 วัน แล้วหายไปเอง</p>
+        <div id="trash-list"></div>
+    </div>
+</div>
+<div id="undo-bar" role="status" style="display:none; position:fixed; left:12px; right:12px; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); max-width:480px; margin:0 auto; z-index:1500; background:#1f2937; color:#fff; border-radius:12px; padding:10px 10px 10px 14px; align-items:center; gap:10px; font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.25);">
+    <span id="undo-text" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+    <button type="button" id="undo-btn" style="border:none; background:#fff; color:#1f2937; border-radius:8px; padding:9px 14px; font-weight:600; font-size:13px; cursor:pointer; white-space:nowrap;">เลิกทำ</button>
 </div>
 
 <!-- Modal Budget Transactions -->
@@ -510,10 +536,18 @@
         <input type="hidden" id="pay-idx" value="-1">
         <div class="form-group"><label for="pay-date">Date</label><input type="date" id="pay-date"></div>
         <div class="form-group"><label for="pay-account" id="pay-account-label">From account</label><select id="pay-account"></select></div>
-        <div class="form-group" id="pay-to-group"><label for="pay-to">To account</label><select id="pay-to"></select></div>
+        <div class="form-group" id="pay-to-group"><label for="pay-to">To account</label><select id="pay-to" onchange="recvFill('pay')"></select></div>
         <div class="form-group" style="display:flex; gap:8px;">
-            <div style="flex:2;"><label for="pay-amount">Amount</label><input type="number" id="pay-amount" step="0.01"></div>
+            <div style="flex:2;"><label for="pay-amount" id="pay-amount-label">Amount</label><input type="number" id="pay-amount" step="0.01" oninput="recvNote('pay')"></div>
             <div style="flex:1;"><label>Currency</label><div id="pay-cur" style="padding:10px 0; font-weight:600;"></div></div>
+        </div>
+        <div class="form-group" id="pay-recv" style="display:none;">
+            <label for="pay-recv-currency" id="pay-recv-label">ยอดที่เข้า</label>
+            <div style="display:flex; gap:8px;">
+                <input type="number" id="pay-recv-amount" step="0.01" aria-label="ยอดที่เข้า" oninput="recvNote('pay')" style="flex:2; min-width:0;">
+                <select id="pay-recv-currency" onchange="recvShow('pay')" style="flex:1; min-width:90px;"></select>
+            </div>
+            <div id="pay-recv-note" style="font-size:12px; color:var(--text-muted); margin-top:4px;"></div>
         </div>
         <p style="font-size:11px; color:var(--text-muted); margin-bottom:10px;">Changes here apply to this payment only — the schedule itself stays the same.</p>
         <div style="display:flex; gap:8px;"><button class="btn" onclick="confirmPay()">✅ Confirm</button><button class="btn" style="background:var(--text-muted);" onclick="closePayModal()">Cancel</button></div>
@@ -611,7 +645,7 @@
         </div>
         <div class="form-group">
             <label for="tx-account">Account</label>
-            <select id="tx-account"></select>
+            <select id="tx-account" onchange="recvFrom()"></select>
         </div>
         
         <div class="form-group" id="group-category">
@@ -636,16 +670,24 @@
         
         <div class="form-group" id="group-transfers" style="display:none;">
             <label for="tx-transfers-select">Transfer To Account</label>
-            <select id="tx-transfers-select"></select>
+            <select id="tx-transfers-select" onchange="recvFill('tx')"></select>
         </div>
 
         <div class="form-group">
-            <label for="tx-amount">Amount</label>
-            <input type="number" id="tx-amount" step="0.01" placeholder="0.00">
+            <label for="tx-amount" id="tx-amount-label">Amount</label>
+            <input type="number" id="tx-amount" step="0.01" placeholder="0.00" oninput="recvNote('tx')">
         </div>
         <div class="form-group">
             <label for="tx-currency">Currency</label>
-            <select id="tx-currency"></select>
+            <select id="tx-currency" onchange="recvShow('tx')"></select>
+        </div>
+        <div class="form-group" id="tx-recv" style="display:none;">
+            <label for="tx-recv-currency" id="tx-recv-label">ยอดที่เข้า</label>
+            <div style="display:flex; gap:8px;">
+                <input type="number" id="tx-recv-amount" step="0.01" aria-label="ยอดที่เข้า" oninput="recvNote('tx')" style="flex:2; min-width:0;">
+                <select id="tx-recv-currency" onchange="recvShow('tx')" style="flex:1; min-width:90px;"></select>
+            </div>
+            <div id="tx-recv-note" style="font-size:12px; color:var(--text-muted); margin-top:4px;"></div>
         </div>
         <div class="form-group">
             <label for="tx-memo">Memo</label>
@@ -696,13 +738,13 @@
     const ROLE = localStorage.getItem('wallet_role') || 'me', PARTNER = ROLE === 'p';
     function applyRole(r) {
         if (r === ROLE) return;
-        ['wallet_offline_transactions', 'wallet_masked_tx', 'wallet_outbox', 'wallet_settings_kts', 'wallet_seed_vals', 'wallet_owner_view', 'wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast', 'wallet_retire_v1', 'wallet_mw_seed', 'wallet_rates_v3'].forEach(k => localStorage.removeItem(k));
+        ['wallet_offline_transactions', 'wallet_masked_tx', 'wallet_outbox', 'wallet_settings_kts', 'wallet_settings_base', 'wallet_trash', 'wallet_seed_vals', 'wallet_owner_view', 'wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast', 'wallet_retire_v1', 'wallet_mw_seed', 'wallet_rates_v3'].forEach(k => localStorage.removeItem(k));
         localStorage.setItem('wallet_role', r); location.reload();
     }
     const readUrl = () => API_KEY ? WEBHOOK_URL + (WEBHOOK_URL.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(API_KEY) : WEBHOOK_URL;
 
-    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'];
-    let settingsReady = false, applyingRemote = false, settingsPushTimer = null;
+    const SYNC_KEYS = ['wallet_subaccounts_map', 'wallet_categories_map', 'wallet_currencies_map', 'wallet_default_currency', 'wallet_budgets_data', 'wallet_schedule_data', 'wallet_acc_flags', 'wallet_interest_data', 'wallet_owners', 'wallet_forecast'].concat(PARTNER ? [] : ['wallet_trash']);   // her trash stays on her own device
+    let settingsReady = false, applyingRemote = false, booted = false, settingsPushTimer = null;
     const _rawSetItem = Storage.prototype.setItem;
     const isEmptyVal = v => v === null || v === undefined || ['', '{}', '[]', 'null'].includes(String(v).trim());
     const getKts = () => { try { return JSON.parse(localStorage.getItem('wallet_settings_kts')) || {}; } catch (e) { return {}; } };
@@ -710,95 +752,175 @@
     // every synced key has its own timestamp, so a device that never touched budgets can never wipe them
     Storage.prototype.setItem = function (k, v) {
         _rawSetItem.call(this, k, v);
-        if (this === window.localStorage && settingsReady && !applyingRemote && SYNC_KEYS.includes(k)) {
+        if (this === window.localStorage && !applyingRemote && SYNC_KEYS.includes(k) && (settingsReady || (booted && getBase()[k] !== undefined))) {
             const kts = getKts(); kts[k] = Date.now(); setKts(kts);
+            if (!settingsReady) return;   // sent by the next successful check
             clearTimeout(settingsPushTimer);
-            settingsPushTimer = setTimeout(pushSettings, 1500);
+            settingsPushTimer = setTimeout(() => syncSettings(), 1500);   // reads the script's copy first, so a change made on another device is merged, not overwritten
         }
     };
 
     // ---- every change goes into an outbox first; it stays there until the sheet is seen to contain it ----
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault()));   // no pinch-zoom on iOS
-    const APP_BUILD = 'b44';
+    const APP_BUILD = 'b46';
     let settingsMsg = '';
     const genId = () => (PARTNER ? 'pw' : 'w') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     let outbox = JSON.parse(localStorage.getItem('wallet_outbox') || '[]');
     const saveOutbox = () => { try { localStorage.setItem('wallet_outbox', JSON.stringify(outbox)); } catch (e) {} };
     let flushing = false;
-    function queueOp(op) { outbox.push(Object.assign({ tries: 0, sent: 0 }, op)); saveOutbox(); setSyncStatus('Saving to sheet...'); flushOutbox(); }
+    function queueOp(op) {
+        if (op.op === 'del') outbox = outbox.filter(o => !(o.op === 'add' && o.tx.id === op.id));   // corrected or deleted before the sheet confirmed it: never send that row again
+        outbox.push(Object.assign({ tries: 0, sent: 0 }, op)); saveOutbox(); setSyncStatus('Saving to sheet...'); flushOutbox();
+    }
+    let confirmTimer = null;
+    function confirmSoon(ms) { clearTimeout(confirmTimer); confirmTimer = setTimeout(() => fetchTransactionsFromSheet(), ms); }   // read the sheet back to confirm
     async function flushOutbox() {
         if (flushing || !WEBHOOK_URL) return;
         flushing = true;
         try {
-            for (const o of outbox) {
-                if (o.sent || o.tries >= 8) continue;
+            let o;
+            while ((o = outbox.find(x => !x.sent && x.tries < 8))) {
                 const body = o.op === 'add' ? o.tx : { action: 'deleteTx', id: o.id };
                 await fetch(WEBHOOK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(withKey(body)) });
                 o.sent = Date.now(); o.tries = (o.tries || 0) + 1; saveOutbox();
             }
         } catch (e) { console.log('Offline: will retry.'); }
         flushing = false;
-        if (outbox.length) setTimeout(fetchTransactionsFromSheet, 4000);   // read the sheet back to confirm
+        if (outbox.length) confirmSoon(4000);
     }
-    window.addEventListener('online', () => { outbox.forEach(o => { if (o.sent && Date.now() - o.sent > 20000) o.sent = 0; }); flushOutbox(); });
+    window.addEventListener('online', () => { outbox.forEach(o => { if (o.sent && Date.now() - o.sent > 20000) o.sent = 0; }); flushOutbox(); syncSettings(); });
 
-    function pushSettings() {
+    function pushSettings() {   // afterwards the script's copy is read once more, so the next comparison starts from what was really stored
         if (!WEBHOOK_URL || !settingsReady) return;
         const kts = getKts(), data = {};
         SYNC_KEYS.forEach(k => { const v = localStorage.getItem(k); if (v !== null && kts[k]) data[k] = { v, ts: kts[k] }; });
         fetch(WEBHOOK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(withKey({ action: 'saveSettings', ts: Date.now(), json: JSON.stringify(data) })) })
+            .then(() => setTimeout(() => syncSettings(true), 300))
             .catch(() => console.log('Offline: settings will sync on the next change.'));
     }
-    // Merge per key: the newer copy of each setting wins. Nothing is pushed until the server copy has been read successfully.
-    function syncSettings() {
+    // ---- settings sync: each key is compared with the copy the script last had ("base"), so changes made on two devices are merged item by item ----
+    const getBase = () => { try { return JSON.parse(localStorage.getItem('wallet_settings_base')) || {}; } catch (e) { return {}; } };
+    const isMap = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    const canon = x => Array.isArray(x) ? '[' + x.map(canon).join(',') + ']' : isMap(x) ? '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}' : JSON.stringify(x === undefined ? null : x);
+    const same = (a, b) => canon(a) === canon(b);
+    // lists of budgets, schedules, accounts, category names: turned into a map with one key per item (the 2nd "Rent" is "Rent#2")
+    function keyed(list) {
+        const o = {}, seen = {};
+        for (const x of list) {
+            const id = isMap(x) ? (x.title || x.a || x.n) : (typeof x === 'string' ? x : null); if (!id) return null;
+            const k = String(id) + (x.scope === 'p' || x.scope === 'her' ? '|' + x.scope : ''); seen[k] = (seen[k] || 0) + 1; o[seen[k] > 1 ? k + '#' + seen[k] : k] = x;
+        }
+        return o;
+    }
+    // b = what both started from, l = this device, r = the script. Only one side changed: take it. Both changed the very same thing: the later edit wins (rLater).
+    function merge3(b, l, r, rLater) {
+        const js = x => JSON.stringify(x === undefined ? null : x);
+        if (same(l, r) || js(l) === js(b)) return r;
+        if (js(r) === js(b)) return l;
+        if (isMap(l) && isMap(r)) {
+            const B = isMap(b) ? b : {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), o = {}, kl = Object.keys(l), kr = Object.keys(r);
+            const both = ks => js(ks.filter(k => has(l, k) && has(B, k)));   // dragged into a new order here? then keep this device's order
+            [...new Set(both(kl) !== both(Object.keys(B)) ? [...kl, ...kr] : [...kr, ...kl])].forEach(k => {
+                if (has(l, k) && has(r, k)) o[k] = merge3(B[k], l[k], r[k], rLater);
+                else if (has(l, k)) { if (!has(B, k) || !same(l[k], B[k])) o[k] = l[k]; }   // removed on the other side, unless this device changed it since
+                else if (!has(B, k) || !same(r[k], B[k])) o[k] = r[k];                      // removed here, unless the other side changed it since
+            });
+            return o;
+        }
+        if (Array.isArray(l) && Array.isArray(r)) {
+            const L = keyed(l), R = keyed(r), B = keyed(Array.isArray(b) ? b : []);
+            if (L && R && B) return Object.values(merge3(B, L, R, rLater));
+        }
+        return rLater ? r : l;
+    }
+    function mergeSetting(b, l, r, rLater) {
+        try { return JSON.stringify(merge3(b === undefined ? null : JSON.parse(b), JSON.parse(l), JSON.parse(r), rLater)); } catch (e) { return rLater ? r : l; }   // a plain value (default currency)
+    }
+    // Is someone in the middle of something? Then nothing on screen may change under their hands.
+    function uiBusy() {
+        const a = document.activeElement;
+        return !!document.querySelector('.modal-overlay.active') || !!DRAG || (!!a && a.offsetParent !== null && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|hidden)$/.test(a.type) && a.value !== '')));
+    }
+    function whenIdle(fn) { if (uiBusy()) setTimeout(() => whenIdle(fn), 700); else fn(); }
+    let settingsSyncing = false, settingsAgain = false;
+    // Nothing is pushed until the script's copy has been read successfully.
+    function syncSettings(checkOnly) {   // checkOnly: right after sending; never sends again, so two sides that disagree cannot loop
         if (!WEBHOOK_URL) return;
-        const base = readUrl();
-        fetch(base + (base.includes('?') ? '&' : '?') + 'settings=1', { redirect: 'follow' })
+        if (settingsSyncing) { settingsAgain = true; return; }
+        settingsSyncing = true;
+        const url = readUrl(), done = () => { settingsSyncing = false; if (settingsAgain) { settingsAgain = false; syncSettings(); } };
+        fetch(url + (url.includes('?') ? '&' : '?') + 'settings=1', { redirect: 'follow' })
             .then(r => r.json())
             .then(d => {
                 if (d && d.role && d.role !== ROLE) { applyRole(d.role); return; }
                 if (!d || d.status === 'error' || !d.settings) { settingsMsg = 'Settings sync OFF: paste the new Code.gs and redeploy'; setSyncStatus('Synced'); return; }   // old script or error: leave everything alone
                 let remote = {};
                 try { remote = d.settings.json ? JSON.parse(d.settings.json) : {}; } catch (e) { return; }
-                const kts = getKts(), seedVals = Object.assign({ wallet_subaccounts_map: JSON.stringify(MW_GROUPS) }, JSON.parse(localStorage.getItem('wallet_seed_vals') || '{}')); let needPush = false, applied = false;
+                const kts = getKts(), base = getBase(), seedVals = Object.assign({ wallet_subaccounts_map: JSON.stringify(MW_GROUPS) }, JSON.parse(localStorage.getItem('wallet_seed_vals') || '{}')), take = {};
+                let needPush = false;
+                const push = (k, r) => { kts[k] = Math.max(kts[k] || 0, Date.now(), ((r && r.ts) || 0) + 1); needPush = true; };   // must be newer than the script's copy to be accepted
+                SYNC_KEYS.forEach(k => {
+                    let r = remote[k];
+                    if (typeof r === 'string') r = { v: r, ts: d.settings.ts || 1 };   // older format
+                    const lvRaw = localStorage.getItem(k), lt = kts[k] || 0, bv = base[k];
+                    const lv = (lvRaw !== null && lvRaw === seedVals[k]) ? null : lvRaw;   // untouched starter value counts as nothing
+                    const core = k === 'wallet_subaccounts_map' || k === 'wallet_categories_map';   // account groups / categories: an empty copy never replaces a filled one (on her device it can: an account may no longer be shared with her)
+                    const emptied = core && !PARTNER && r && isEmptyVal(r.v);
+                    if (r && lvRaw === r.v) { base[k] = r.v; kts[k] = r.ts; return; }
+                    if (r && !isEmptyVal(r.v) && ((isEmptyVal(lvRaw) && (core || bv == null)) || (lv === null && bv == null))) { take[k] = r; return; }   // this device has nothing of its own: take the script's copy
+                    if (r && bv !== undefined && !emptied) {
+                        if (lvRaw === bv) { take[k] = r; return; }          // changed elsewhere only
+                        if (r.v === bv) { push(k, r); return; }             // changed here only (also while offline, or before this check had finished)
+                        const m = mergeSetting(bv, lvRaw === null ? 'null' : lvRaw, r.v, (r.ts || 0) > lt);
+                        if (m === r.v) { take[k] = r; return; }
+                        take[k] = { v: m, ts: 0, merged: true, r }; return;
+                    }
+                    // first check on this device: no common starting point yet, the newer copy wins
+                    if (r && (r.ts > lt) && !(!isEmptyVal(lv) && isEmptyVal(r.v) && (lt === 0 || emptied))) take[k] = r;
+                    else if (!isEmptyVal(lv)) { push(k, r); base[k] = r ? r.v : null; }
+                });
+                if (!PARTNER && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && !take.wallet_subaccounts_map) {
+                    // groups are gone everywhere: put the starter groups back (and upload them) so accounts are not all "Unassigned"
+                    take.wallet_subaccounts_map = { v: JSON.stringify(MW_GROUPS), ts: 0, merged: true, r: remote.wallet_subaccounts_map };
+                }
+                SYNC_KEYS.forEach(k => { if (!remote[k] && base[k] === undefined) base[k] = null; });   // null = the script had nothing for this key yet
+                const keys = Object.keys(take);
+                if (keys.length && uiBusy()) { settingsMsg = 'Settings: waiting for you to finish'; whenIdle(() => syncSettings()); return; }   // read again once the form is closed
                 applyingRemote = true;
                 try {
-                    SYNC_KEYS.forEach(k => {
-                        let r = remote[k];
-                        if (typeof r === 'string') r = { v: r, ts: d.settings.ts || 1 };   // older format
-                        const lvRaw = localStorage.getItem(k), lt = kts[k] || 0;
-                        const lv = (lvRaw !== null && lvRaw === seedVals[k]) ? null : lvRaw;   // untouched starter value counts as nothing
-                        const stuck = r && !isEmptyVal(r.v) && isEmptyVal(lvRaw) && (k === 'wallet_subaccounts_map' || k === 'wallet_categories_map');   // this device lost the account groups / categories but the script still has them: take them back whatever the timestamps say
-                        if (stuck || (r && (r.ts > lt) && !(lt === 0 && !isEmptyVal(lv) && isEmptyVal(r.v)))) {
-                            if (lvRaw !== r.v) { _rawSetItem.call(localStorage, k, r.v); applied = true; }
-                            kts[k] = r.ts;
-                        } else if (!isEmptyVal(lv) && (!r || lt > r.ts || lt === 0)) {
-                            if (lt === 0) kts[k] = Date.now();   // first upload of data made on this device
-                            needPush = true;
-                        }
+                    keys.forEach(k => {
+                        const x = take[k]; _rawSetItem.call(localStorage, k, x.v);
+                        if (x.merged) { base[k] = x.r ? x.r.v : null; push(k, x.r); } else { base[k] = x.v; kts[k] = x.ts; }
                     });
-                    if (!PARTNER && localStorage.getItem('wallet_groups_fix1') !== '1') {
-                        // one-time rebuild of the account groups (they were overwritten by a map with a single group): the MoneyWiz groups come back, any other group already there is kept
-                        let cur = {}; try { cur = JSON.parse(localStorage.getItem('wallet_subaccounts_map') || '{}') || {}; } catch (e) {}
-                        const seeded = new Set(); Object.keys(MW_GROUPS).forEach(m => MW_GROUPS[m].forEach(a => seeded.add(String(a).toLowerCase())));
-                        const next = JSON.parse(JSON.stringify(MW_GROUPS));
-                        Object.keys(cur).forEach(m => { if (next[m] !== undefined) return; const keep = (cur[m] || []).filter(a => !seeded.has(String(a).toLowerCase())); next[m] = keep; });
-                        _rawSetItem.call(localStorage, 'wallet_subaccounts_map', JSON.stringify(next)); kts.wallet_subaccounts_map = Date.now();
-                        _rawSetItem.call(localStorage, 'wallet_groups_fix1', '1'); applied = true;
-                    }
-                    if (!PARTNER && applied === false && isEmptyVal(localStorage.getItem('wallet_subaccounts_map')) && (!remote.wallet_subaccounts_map || isEmptyVal(remote.wallet_subaccounts_map.v))) {
-                        // groups are gone everywhere: put the starter groups back (and upload them) so accounts are not all "Unassigned"
-                        _rawSetItem.call(localStorage, 'wallet_subaccounts_map', JSON.stringify(MW_GROUPS)); kts.wallet_subaccounts_map = Date.now(); applied = true;
-                    }
-                    setKts(kts);
+                    setKts(kts); _rawSetItem.call(localStorage, 'wallet_settings_base', JSON.stringify(base));
+                    if (keys.length) reloadSettings();
                 } finally { applyingRemote = false; }
-                if (applied) { location.reload(); return; }
                 settingsReady = true; settingsMsg = 'Settings synced'; setSyncStatus('Synced');
-                if (needPush) pushSettings();
+                if (needPush && checkOnly !== true) pushSettings();
             })
-            .catch(() => { settingsMsg = 'Settings: could not reach the script'; setSyncStatus('Synced'); });
+            .catch(() => { settingsMsg = 'Settings: could not reach the script'; setSyncStatus('Synced'); })
+            .then(done, done);
     }
-
+    // settings changed on another device: put them on screen without reloading the page
+    function reloadSettings() {
+        const j = (k, dflt) => { try { return JSON.parse(localStorage.getItem(k)) || dflt; } catch (e) { return dflt; } };
+        subAccountsData = j('wallet_subaccounts_map', {}); categoriesData = j('wallet_categories_map', {}); currenciesData = j('wallet_currencies_map', currenciesData);
+        defaultCurrency = localStorage.getItem('wallet_default_currency') || 'THB'; budgetData = j('wallet_budgets_data', []); scheduleData = j('wallet_schedule_data', []); accountFlags = j('wallet_acc_flags', {});
+        applyAccountRenames(); seedCategoriesFromTx();
+        renderAccountsList(); renderBudgets(); renderSchedules(); renderCurrencySettings(); renderCategoryPreview(); renderTrash();
+        if (selectedAccount) openAccountDetail(selectedAccount);
+        const on = t => document.getElementById('tab-' + t).classList.contains('active');
+        if (on('interest')) renderInterest(); if (on('forecast')) renderForecast(); if (on('budget')) initReportView();
+    }
+    // Coming back to the app (a Home Screen app stays in memory for days): read the sheet and the settings again.
+    let lastRefresh = Date.now();
+    function refreshOnReturn() {
+        if (document.visibilityState === 'hidden' || Date.now() - lastRefresh < 30000) return;
+        lastRefresh = Date.now(); fetchTransactionsFromSheet(); syncSettings(); flushOutbox();
+    }
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('pageshow', e => { if (e.persisted) refreshOnReturn(); });
+    window.addEventListener('focus', refreshOnReturn);
 
     let transactions = JSON.parse(localStorage.getItem('wallet_offline_transactions')) || [];
     let maskedTx = JSON.parse(localStorage.getItem('wallet_masked_tx') || '[]') || [];   // partner only: the other person's expenses as daily totals, used by shared budgets
@@ -1330,7 +1452,9 @@
         renderSchedules();
         renderCurrencySettings();
         renderCategoryPreview();
+        tidyTrash();
 
+        booted = true;
         fetchTransactionsFromSheet();
         flushOutbox();
         syncSettings();
@@ -1350,6 +1474,7 @@
 
     function saveWebhookUrl() {
         let val = document.getElementById('webhook-url-input').value.trim();
+        const wasUrl = WEBHOOK_URL, wasKey = API_KEY;
         API_KEY = document.getElementById('api-key-input').value.trim();
         localStorage.setItem('wallet_api_key', API_KEY);
         if (val && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(val)) {
@@ -1359,8 +1484,9 @@
         if (val) {
             WEBHOOK_URL = val;
             localStorage.setItem('wallet_webhook_url', val);
+            if (val !== wasUrl || API_KEY !== wasKey) localStorage.removeItem('wallet_settings_base');
             alert('Saved!');
-            fetchTransactionsFromSheet();
+            fetchTransactionsFromSheet(); syncSettings();
         }
     }
 
@@ -1524,12 +1650,15 @@
 
     function setSyncStatus(msg) {
         const el = document.getElementById('sync-status');
-        if (el) el.textContent = msg + (outbox.length ? ` · ${outbox.length} waiting to reach the sheet` : '') + (settingsMsg ? ' · ' + settingsMsg : '') + ' · ' + APP_BUILD;
+        if (el) el.textContent = msg + (outbox.length ? ` · ${outbox.length} waiting to reach the sheet` : '') + (outbox.some(o => o.tries >= 8 && !o.sent) ? ' (แตะเพื่อลองส่งใหม่)' : '') + (settingsMsg ? ' · ' + settingsMsg : '') + ' · ' + APP_BUILD;
     }
 
+    let fetchSeq = 0, shownSeq = 0;
     function fetchTransactionsFromSheet(force) {
         if (!WEBHOOK_URL) { setSyncStatus('Set your script URL and access key in Settings'); return; }
         setSyncStatus('Syncing...');
+        const seq = ++fetchSeq;
+        if (force === true) { outbox.forEach(o => { if (o.tries >= 8) { o.tries = 0; o.sent = 0; } }); saveOutbox(); }
         
         const u0 = readUrl();
         fetch(force === true ? u0 + (u0.includes('?') ? '&' : '?') + 'nocache=1' : u0, { redirect: "follow" })   // nocache=1: the script ignores its 6-hour cache (needed after the sheet was edited by hand)
@@ -1543,6 +1672,8 @@
                         return;
                     }
                     if (data && data.transactions) {
+                        if (seq < shownSeq) return;   // a slower, older answer: the list on screen is newer
+                        shownSeq = seq;
                         maskedTx = data.transactions.filter(t => t.masked).map(t => ({ date: t.date, time: t.time || '', account: '(อีกฝั่ง)', category: cleanGarbageText(t.category || ''), amount: parseFloat(t.amount) || 0, currency: cleanGarbageText(t.currency || defaultCurrency), description: '', payee: '', transfers: '', memo: '', id: t.id || '' }));
                         try { localStorage.setItem('wallet_masked_tx', JSON.stringify(maskedTx)); } catch (e) {}
                         const fresh = data.transactions.filter(t => !t.masked).map(t => ({
@@ -1567,7 +1698,7 @@
                         const delIds = new Set(outbox.filter(o => o.op === 'del').map(o => o.id));
                         for (let i = fresh.length - 1; i >= 0; i--) if (delIds.has(fresh[i].id)) fresh.splice(i, 1);
                         saveOutbox();
-                        if (outbox.some(o => !o.sent && o.tries < 8)) flushOutbox();
+                        if (outbox.some(o => !o.sent && o.tries < 8)) flushOutbox(); else if (outbox.some(o => o.sent)) confirmSoon(12000);
                         fresh.sort((a, b) => parseUniversalDate(b).getTime() - parseUniversalDate(a).getTime());
 
                         renameTxList(fresh);   // the script may still serve a cached copy with the old account names
@@ -1580,6 +1711,7 @@
                         seedCategoriesFromTx();
                         renderAccountsList();
                         renderBudgets();
+                        if (selectedAccount) openAccountDetail(selectedAccount);
                         if (document.getElementById('tab-budget').classList.contains('active')) {
                             renderBudgetStackedBarChart();
                         }
@@ -1843,7 +1975,7 @@
             }
         });
 
-        let diff = targetAmt - currentBal;
+        let diff = Math.round((targetAmt - currentBal) * 1e6) / 1e6;
         if (diff === 0) {
             closeAdjustBalanceModal();
             return;
@@ -1920,7 +2052,6 @@
             const sumTxt = Object.keys(sums).map(c => `${sums[c].toLocaleString()} ${esc(c)}`).join(', ');
             html += `<div class="day-head"><span>${esc(dayLabel(g.k))}</span><span>${sumTxt}</span></div><div class="day-card">`;
             g.items.forEach(t => {
-                let realIdx = transactions.indexOf(t);
                 let amtVal = parseFloat(t.amount) || 0;
                 let cat = String(t.category || '').toLowerCase();
                 let trfAcc = cleanGarbageText(String(t.transfers || '').trim());
@@ -1946,8 +2077,8 @@
                     <div>
                         <div class="tx-amt" style="color:${isTransfer ? 'var(--text-main)' : color};">${amtVal > 0 ? '+' : ''}${amtVal.toLocaleString()} ${esc(cleanGarbageText(t.currency || defaultCurrency))}</div>
                         <div class="tx-act">
-                            <button class="mini-btn" style="background:var(--primary);" onclick="openTxEditModal(${realIdx})">Edit</button>
-                            <button class="mini-btn btn-exp" onclick="deleteTransaction(${realIdx})">Del</button>
+                            <button class="mini-btn" style="background:var(--primary);" onclick="editTxById(${txRef(t)})">Edit</button>
+                            <button class="mini-btn btn-exp" onclick="deleteTransaction(${txRef(t)})">Del</button>
                         </div>
                     </div>
                 </div>`;
@@ -2303,7 +2434,7 @@
     function isExcludedCat(t) { return /^exclude\b/i.test(cleanGarbageText(String(t.category || '')).trim()); }
     function budgetMatches(b, t) {
         const amt = parseFloat(t.amount) || 0;
-        if (amt >= 0 || isBalanceAdj(t)) return false;
+        if (amt >= 0 || isBalanceAdj(t) || isReview(t)) return false;   // a card alert counts once you have accepted it
         const cat = String(t.category || '').toLowerCase();
         if (cat === 'transfer' || cleanGarbageText(String(t.transfers || '').trim()) !== '') return false;
         if ((b.excludeAccs || []).includes(cleanGarbageText(t.account || ''))) return false;
@@ -2421,7 +2552,7 @@
                 let trfAcc = cleanGarbageText(String(t.transfers || '').trim());
                 let isTransfer = cat === 'transfer' || trfAcc !== '';
 
-                if (amt < 0 && !isTransfer && !isBalanceAdj(t) && !isExcludedCat(t) && !isNaN(parsed.getTime())) {
+                if (amt < 0 && !isTransfer && !isBalanceAdj(t) && !isReview(t) && !isExcludedCat(t) && !isNaN(parsed.getTime())) {
                     let ty = parsed.getFullYear();
                     let tm = String(parsed.getMonth() + 1).padStart(2, '0');
                     if (`${ty}-${tm}` === ym) {
@@ -2498,7 +2629,7 @@
                 let tCur = cleanGarbageText(t.currency || defaultCurrency);
                 let converted = convertCurrency(Math.abs(amtVal), tCur, budgetCur);
                 let displayDate = getDisplayDateTime(t);
-                html += `<tr style="cursor:pointer;" onclick="editTxFromList(${transactions.indexOf(t)})" title="Tap to edit">
+                html += `<tr style="cursor:pointer;" onclick="editTxFromList(${txRef(t)})" title="Tap to edit">
                     <td>${displayDate}</td>
                     <td>${esc(cleanGarbageText(t.category || ''))} <small style="color:var(--text-muted);">(${esc(cleanGarbageText(t.account || ''))})</small></td>
                     <td style="color:var(--danger); font-weight:bold;">-${converted.toLocaleString()} ${budgetCur}</td>
@@ -2515,13 +2646,13 @@
         const list = transactions.filter(t => {
             const amt = parseFloat(t.amount) || 0, d = parseUniversalDate(t);
             const isTransfer = String(t.category || '').toLowerCase() === 'transfer' || cleanGarbageText(String(t.transfers || '').trim()) !== '';
-            return amt < 0 && !isTransfer && !isBalanceAdj(t) && !isExcludedCat(t) && !isNaN(d.getTime()) && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === ym;
+            return amt < 0 && !isTransfer && !isBalanceAdj(t) && !isReview(t) && !isExcludedCat(t) && !isNaN(d.getTime()) && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === ym;
         }).sort((x, y) => parseUniversalDate(y) - parseUniversalDate(x));
         let total = 0;
         const rows = list.map(t => {
             const v = convertCurrency(Math.abs(parseFloat(t.amount) || 0), cleanGarbageText(t.currency || defaultCurrency), defaultCurrency);
             total += v;
-            return `<tr style="cursor:pointer;" onclick="editTxFromList(${transactions.indexOf(t)})" title="Tap to edit"><td>${getDisplayDateTime(t)}</td><td>${esc(cleanGarbageText(t.category || ''))} <small style="color:var(--text-muted);">(${esc(cleanGarbageText(t.account || ''))})</small></td><td style="color:var(--danger); font-weight:bold;">-${Math.round(v * 100) / 100 === v ? v.toLocaleString() : v.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(defaultCurrency)}</td></tr>`;
+            return `<tr style="cursor:pointer;" onclick="editTxFromList(${txRef(t)})" title="Tap to edit"><td>${getDisplayDateTime(t)}</td><td>${esc(cleanGarbageText(t.category || ''))} <small style="color:var(--text-muted);">(${esc(cleanGarbageText(t.account || ''))})</small></td><td style="color:var(--danger); font-weight:bold;">-${Math.round(v * 100) / 100 === v ? v.toLocaleString() : v.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${esc(defaultCurrency)}</td></tr>`;
         }).join('');
         document.getElementById('budget-tx-modal-title').textContent = `${ym} · ${list.length} expenses · ${Math.round(total).toLocaleString()} ${defaultCurrency}`;
         document.getElementById('budget-tx-list-body').innerHTML = rows || `<tr><td colspan="3" style="text-align:center; color:var(--text-muted);">No expenses this month</td></tr>`;
@@ -2529,11 +2660,17 @@
     }
 
     // tap a transaction in a budget / chart list: close the list and open it for editing
-    function editTxFromList(i) {
-        if (i < 0 || !transactions[i]) return;
+    function editTxFromList(id) {
+        const i = txIdx(id);
+        if (i < 0) return;
         closeBudgetTxModal();
         openTxEditModal(i);
     }
+    // rows are always looked up by their id: a sync can add or move rows while a list or form is on screen
+    function txRef(t) { return t.id ? jsArg(t.id) : transactions.indexOf(t); }   // a row typed straight into the sheet has no id until the next read
+    function txIdx(ref) { return typeof ref === 'number' ? (transactions[ref] ? ref : -1) : (ref ? transactions.findIndex(t => t.id === ref) : -1); }
+    function goneMsg() { alert('รายการนี้เพิ่งถูกแก้หรือลบไปแล้ว (อาจจากอีกเครื่อง) ปิดแล้วเปิดดูใหม่อีกครั้ง'); }
+    function editTxById(id) { const i = txIdx(id); if (i < 0) return goneMsg(); openTxEditModal(i); }
     function closeBudgetTxModal() {
         document.getElementById('budget-tx-modal').classList.remove('active');
     }
@@ -2740,7 +2877,7 @@
         transferSelect.innerHTML = accOptHtml;
         curSelect.innerHTML = Object.keys(currenciesData).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
 
-        catSelect.innerHTML = catOptionsHtml();
+        catSelect.innerHTML = CAT_NONE + catOptionsHtml();
 
         let sTarget = editIdx >= 0 ? scheduleData[editIdx] : null;
         if (PARTNER && sTarget && sTarget.scope === 'shared') return;   // a shared schedule is edited by its owner; she can only pay it
@@ -2753,7 +2890,9 @@
         accSelect.value = sTarget ? sTarget.account : (allSubsOnly[0] || '');
         document.getElementById('sched-type').value = sTarget ? sTarget.type : 'Expense';
         toggleSchedType(document.getElementById('sched-type').value);
-        if (sTarget && sTarget.category) catSelect.value = sTarget.category;
+        if (sTarget && sTarget.type !== 'Transfer' && sTarget.category) {
+            pickOption(catSelect, sTarget.category);
+        }
         toggleSplit(false, 'sched');
         if (sTarget && sTarget.type === 'Transfer') transferSelect.value = sTarget.transferTo;
         document.getElementById('sched-freq').value = sTarget ? sTarget.frequency : 'Monthly';
@@ -2790,8 +2929,10 @@
 
         if (!title || isNaN(amt) || !startDate || !account) return alert('Please enter valid title, account, amount and start date');
 
+        if (type !== 'Transfer' && !SPLIT.sched.on && !category) return alert('เลือกหมวดก่อน');
         if (SPLIT.sched.on && type !== 'Transfer') {
             splits = readSplitParts('sched');
+            if (splits.some(x => !x.cat)) return alert('เลือกหมวดให้ครบทุกส่วน');
             if (splits.length < 2) return alert('Add at least two categories, or switch back to a single category');
             if (splits.some(x => isNaN(x.amt) || x.amt <= 0)) return alert('Every split needs an amount greater than 0');
             const rem = splitRemaining('sched');
@@ -2802,6 +2943,8 @@
         const endDate = document.getElementById('sched-enddate').value;
         if (endDate) schedObj.endDate = endDate;
         if (splits) schedObj.splits = splits;
+        const was = editIdx >= 0 ? scheduleData[editIdx] : null;
+        if (was && was.dom && was.startDate === startDate) schedObj.dom = was.dom;   // date not touched: keep "due on the 31st"
         { const sv = document.getElementById('sched-scope').value; if (sv === (PARTNER ? 'her' : 'shared')) schedObj.scope = sv; }
 
         if (editIdx >= 0) {
@@ -2830,6 +2973,7 @@
         document.getElementById('pay-date').value = String(s.startDate).slice(0, 10);
         document.getElementById('pay-amount').value = s.amount;
         document.getElementById('pay-cur').textContent = s.currency || defaultCurrency;
+        if (tr) recvFill('pay'); else recvHide('pay');
         document.getElementById('pay-modal').classList.add('active');
     }
     function closePayModal() { document.getElementById('pay-modal').classList.remove('active'); }
@@ -2839,8 +2983,17 @@
         if (isNaN(amt) || amt <= 0) return alert('Enter an amount greater than 0');
         if (!from || !date) return alert('Choose the account and date');
         if (s.type === 'Transfer' && (!to || to === from)) return alert('Choose a different account to transfer to');
+        const recv = s.type === 'Transfer' ? recvRead('pay') : null;
+        if (recv && !(recv.amt > 0)) return alert(`ใส่ยอดที่เข้า (${recv.cur}) ด้วย`);
         closePayModal();
-        doPaySchedule(idx, { amount: amt, account: from, transferTo: s.type === 'Transfer' ? to : s.transferTo, date });
+        doPaySchedule(idx, { amount: amt, account: from, transferTo: s.type === 'Transfer' ? to : s.transferTo, date, recv });
+    }
+    // next due date by calendar days, no time zones involved (in Canada "the 1st" used to roll to the 31st, and the 30th of January skipped February)
+    function nextDue(iso, freq, dom) {
+        const [y, m, d] = iso.split('-').map(Number), p2 = n => String(n).padStart(2, '0');
+        if (freq === 'Weekly') return new Date(Date.UTC(y, m - 1, d + 7)).toISOString().slice(0, 10);
+        const k = m - 1 + (freq === 'Yearly' ? 12 : 1), yy = y + Math.floor(k / 12), mm = k % 12;
+        return `${yy}-${p2(mm + 1)}-${p2(Math.min(dom || d, new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate()))}`;
     }
     function doPaySchedule(idx, ov) {
         let s = Object.assign({}, scheduleData[idx], ov || {});
@@ -2866,6 +3019,7 @@
         if (s.type === 'Transfer') {
             const out = mkTx(baseCat, -Math.abs(rawAmt)), inn = mkTx(baseCat, Math.abs(rawAmt));
             inn.account = s.transferTo || ''; inn.transfers = s.account;
+            if (s.recv) { inn.amount = s.recv.amt; inn.currency = s.recv.cur; }
             newTxs = [out, inn];
         } else newTxs = (s.splits && s.splits.length > 1)
             ? s.splits.map(x => mkTx(x.cat, (s.type === 'Expense' ? -1 : 1) * Math.abs(x.amt)))
@@ -2880,14 +3034,9 @@
             newTxs.forEach(o => queueOp({ op: 'add', tx: o }));
         }
 
-        let d = new Date(scheduleData[idx].startDate);
-        if (s.frequency === 'Weekly') {
-            d.setUTCDate(d.getUTCDate() + 7);
-        } else if (s.frequency === 'Monthly') {
-            d.setMonth(d.getMonth() + 1);
-        } else if (s.frequency === 'Yearly') {
-            d.setFullYear(d.getFullYear() + 1);
-        } else {
+        const cur = scheduleData[idx], due = String(cur.startDate).slice(0, 10);
+        if (!cur.dom && +due.slice(8, 10) > 28) cur.dom = +due.slice(8, 10);   // due on the 29th-31st: go back to that day after a shorter month
+        if (!['Weekly', 'Monthly', 'Yearly'].includes(s.frequency)) {
             scheduleData.splice(idx, 1);
             localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
             renderSchedules();
@@ -2895,7 +3044,7 @@
             alert('Payment recorded successfully!');
             return;
         }
-        const nextISO = d.toISOString().slice(0,10);
+        const nextISO = nextDue(due, s.frequency, cur.dom);
         if (s.endDate && nextISO > s.endDate) {   // that was the last payment
             scheduleData.splice(idx, 1);
             localStorage.setItem('wallet_schedule_data', JSON.stringify(scheduleData));
@@ -3078,7 +3227,7 @@
             let trfAcc = cleanGarbageText(String(t.transfers || '').trim());
             let isTransfer = cat === 'transfer' || trfAcc !== '';
 
-            if (isTransfer || amt === 0 || isBalanceAdj(t)) return;
+            if (isTransfer || amt === 0 || isBalanceAdj(t) || isReview(t)) return;
 
             let tCur = cleanGarbageText(t.currency || defaultCurrency);
             let converted = convertCurrency(Math.abs(amt), tCur, defaultCurrency);
@@ -3116,7 +3265,53 @@
         `;
     }
 
+    // ---- transfer between two currencies: the amount that arrives is typed separately (p = 'tx' form or 'pay' dialog) ----
+    function accCurrency(acc) { const t = acc && transactions.find(x => x.currency && cleanGarbageText(x.account || '') === acc); return t ? cleanGarbageText(t.currency) : ''; }   // the currency an account is kept in
+    const recvEl = (p, s) => document.getElementById(p + '-recv' + (s ? '-' + s : ''));
+    const recvTo = p => cleanGarbageText(document.getElementById(p === 'tx' ? 'tx-transfers-select' : 'pay-to').value);
+    const sendCur = p => p === 'tx' ? document.getElementById('tx-currency').value : document.getElementById('pay-cur').textContent;
+    function recvFrom() {   // another sending account in a transfer: its currency comes along
+        if (document.getElementById('tx-type').value !== 'Transfer') return;
+        const c = accCurrency(cleanGarbageText(document.getElementById('tx-account').value));
+        if (c) pickOption(document.getElementById('tx-currency'), c);
+        recvFill('tx', '', recvEl('tx', 'amount').value);
+    }
+    function recvHide(p) { recvEl(p).style.display = 'none'; document.getElementById(p + '-amount-label').textContent = 'Amount'; }
+    function recvFill(p, cur, amt) {   // no cur given: the receiving account's own currency
+        const sel = recvEl(p, 'currency'), want = cur || accCurrency(recvTo(p)) || sendCur(p);
+        sel.innerHTML = [...new Set(Object.keys(currenciesData).concat(want))].map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        sel.value = want; recvEl(p, 'amount').value = amt || '';
+        recvShow(p);
+    }
+    function recvShow(p) {   // only visible when it matters: two currencies, or an account that has no currency yet
+        const to = recvTo(p), diff = recvEl(p, 'currency').value !== sendCur(p), ask = p === 'tx' && !!to && !accCurrency(to);
+        if (!to || !(diff || ask) || (p === 'tx' && (document.getElementById('tx-type').value !== 'Transfer' || /เท่านั้น/.test(document.getElementById('tx-modal-title').textContent)))) return recvHide(p);
+        recvEl(p).style.display = '';
+        recvEl(p, 'amount').style.display = diff ? '' : 'none';
+        recvEl(p, 'label').textContent = diff ? 'ยอดที่เข้า' : 'สกุลเงินของบัญชีที่เข้า';
+        document.getElementById(p + '-amount-label').textContent = diff ? 'ยอดที่ออก' : 'Amount';
+        recvNote(p);
+    }
+    function recvNote(p) {
+        const A = sendCur(p), B = recvEl(p, 'currency').value, a = parseFloat(document.getElementById(p + '-amount').value), b = parseFloat(recvEl(p, 'amount').value), el = recvEl(p, 'note');
+        el.style.color = 'var(--text-muted)';
+        if (A === B) { el.textContent = 'บัญชีนี้ยังไม่มีรายการ เลือกสกุลเงินของบัญชีได้'; return; }
+        const known = currenciesData[A] && currenciesData[B], app = known ? convertCurrency(1, B, A) : 0;   // 1 B = app A
+        const say = r => r >= 1 ? `1 ${B} = ${r.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${A}` : `1 ${A} = ${(1 / r).toLocaleString(undefined, { maximumFractionDigits: 4 })} ${B}`;
+        recvEl(p, 'amount').placeholder = known && a > 0 ? 'ประมาณ ' + convertCurrency(a, A, B).toFixed(2) : '0.00';
+        if (!(a > 0 && b > 0)) { el.textContent = known ? 'ใส่ยอดจริงที่เข้าบัญชี · เรทในแอป ' + say(app) : 'ใส่ยอดจริงที่เข้าบัญชี'; return; }
+        const real = a / b, off = known && Math.abs(real / app - 1) > 0.15;
+        el.textContent = 'เรทที่ได้ ' + say(real) + (off ? ` · ต่างจากเรทในแอปมาก (${say(app)}) เช็กยอดอีกที` : '');
+        if (off) el.style.color = '#b45309';
+    }
+    function recvRead(p) {   // null: one currency, the same amount arrives
+        const cur = recvEl(p, 'currency').value; if (recvEl(p).style.display === 'none' || !cur || cur === sendCur(p)) return null;
+        return { cur, amt: Math.round(parseFloat(recvEl(p, 'amount').value) * 100) / 100 };
+    }
+
     /* ---- Transaction Form Logic ---- */
+    // select a value even when it is not in the list (an old category, a currency missing from Settings), so saving an edit never loses it
+    function pickOption(sel, v) { if (v && ![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; }
     function localISO(d) { d = d || new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
     function setTxType(type) {
         document.getElementById('tx-type').value = type;
@@ -3130,12 +3325,14 @@
         const tr = type === 'Transfer';
         document.getElementById('group-category').style.display = tr ? 'none' : 'block';
         document.getElementById('group-transfers').style.display = tr ? 'block' : 'none';
+        document.querySelector('label[for="tx-transfers-select"]').textContent = 'Transfer To Account';
         document.getElementById('split-toggle').style.display = tr ? 'none' : '';
+        if (tr) recvFill('tx'); else recvHide('tx');
         if (tr && SPLIT.tx.on) toggleSplit(false);
         const cs = document.getElementById('tx-category');
         if (cs && !tr && cs.dataset.kind !== type) {   // list the matching categories first when switching Expense / Income
             const cur = cs.value, was = cs.dataset.kind, inc = incomeMains(), main = String(cur).split(' ► ')[0];
-            cs.innerHTML = catOptionsHtml(type); cs.dataset.kind = type;
+            cs.innerHTML = CAT_NONE + catOptionsHtml(type); cs.dataset.kind = type;
             if (cur && was && inc.has(main) === (type === 'Income') && [...cs.options].some(o => o.value === cur)) cs.value = cur; else if (!/^Edit/.test((document.getElementById('tx-modal-title') || {}).textContent || '')) cs.selectedIndex = 0;
         }
     }
@@ -3162,7 +3359,7 @@
         let type = t.amount < 0 ? 'Expense' : 'Income';
         if (t.category === 'Transfer' || (t.transfers && t.transfers.trim() !== '')) type = 'Transfer';
         if (type === 'Transfer' && t.amount > 0) {   // editing the receiving leg: show the transfer from the sending side
-            const m = transferMirror(index);
+            const m = transferOther(index);
             if (m >= 0) { index = m; t = transactions[m]; }
         }
 
@@ -3177,17 +3374,27 @@
         document.getElementById('tx-memo').value = cleanGarbageText(t.memo || '').replace(REVIEW_RE, '');   // saving an edit counts as reviewed
 
         setupTxModalDropdowns(cleanGarbageText(t.account), cleanGarbageText(t.currency || defaultCurrency), type);
-        if (type !== 'Transfer') document.getElementById('tx-category').value = cleanGarbageText(t.category);
+        if (type !== 'Transfer') {
+            pickOption(document.getElementById('tx-category'), cleanGarbageText(t.category));
+        }
         if (type === 'Transfer') {
             const sel = document.getElementById('tx-transfers-select'), tv = cleanGarbageText(t.transfers);
             if (tv && ![...sel.options].some(o => o.value === tv)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(tv)}">${esc(tv)}</option>`);
             sel.value = tv;
         }
         const grp = splitSiblings(index);
-        document.getElementById('tx-edit-group').value = JSON.stringify(grp);
+        document.getElementById('tx-edit-group').value = JSON.stringify(grp.map(i => transactions[i].id || ''));
         toggleSplit(false);
         document.getElementById('split-toggle').style.display = type === 'Transfer' ? 'none' : '';
-        if (grp.length > 1) {
+        if (type === 'Transfer' && grp.length === 1) {   // the other side is missing
+            document.getElementById('tx-modal-title').textContent = `Edit Transaction (${t.amount < 0 ? 'ฝั่งโอนออก' : 'ฝั่งรับโอน'}เท่านั้น)`;
+            if (t.amount > 0) document.querySelector('label[for="tx-transfers-select"]').textContent = 'Transfer From Account';
+            recvHide('tx');
+        } else if (type === 'Transfer') {
+            const o = transactions[grp[1]], oc = cleanGarbageText(o.currency || defaultCurrency);
+            recvFill('tx', oc, oc !== cleanGarbageText(t.currency || defaultCurrency) ? Math.abs(o.amount) : '');
+        }
+        if (type !== 'Transfer' && grp.length > 1) {   // the two sides of a transfer are not a split: adding them up doubled the amount
             const total = grp.reduce((a, i) => a + Math.abs(transactions[i].amount), 0);
             document.getElementById('tx-amount').value = Math.round(total * 100) / 100;
             toggleSplit(true, 'tx', grp.map(i => ({ cat: cleanGarbageText(transactions[i].category), amt: Math.abs(transactions[i].amount) })));
@@ -3240,7 +3447,7 @@
         if (preSelectAcc) accSelect.value = cleanGarbageText(preSelectAcc);
 
         let catSelect = document.getElementById('tx-category');
-        catSelect.innerHTML = catOptionsHtml(); catSelect.dataset.kind = '';
+        catSelect.innerHTML = CAT_NONE + catOptionsHtml(); catSelect.dataset.kind = '';
 
         let curSelect = document.getElementById('tx-currency');
         let curHtml = '';
@@ -3248,7 +3455,7 @@
             curHtml += `<option value="${esc(cur)}">${esc(cur)}</option>`;
         }
         curSelect.innerHTML = curHtml;
-        curSelect.value = cleanGarbageText(preSelectCur || defaultCurrency);
+        pickOption(curSelect, cleanGarbageText(preSelectCur || defaultCurrency));
 
         let trfSelect = document.getElementById('tx-transfers-select');
         trfSelect.innerHTML = '<option value="">Select account…</option>' + optHtml;
@@ -3293,6 +3500,7 @@
         set.delete('Exclude'); set.delete('Adjustment');
         return set;
     }
+    const CAT_NONE = '<option value="">เลือกหมวด…</option>';
     function catOptionsHtml(type) {
         if (!categoriesData['Exclude']) categoriesData['Exclude'] = ['Other'];
         let h = '', mains = Object.keys(categoriesData);
@@ -3334,7 +3542,7 @@
         if (amt === undefined) { amt = ''; auto = true; }
         const d = document.createElement('div');
         d.className = 'split-row';
-        d.innerHTML = `<select class="split-cat">${catOptionsHtml()}</select><input type="number" class="split-amt" step="0.01" placeholder="0.00" oninput="splitAutoFill('${k}', this)"><button type="button" class="split-x" onclick="this.parentNode.remove(); splitRedistribute('${k}')">×</button>`;
+        d.innerHTML = `<select class="split-cat">${CAT_NONE}${catOptionsHtml()}</select><input type="number" class="split-amt" step="0.01" placeholder="0.00" oninput="splitAutoFill('${k}', this)"><button type="button" class="split-x" onclick="this.parentNode.remove(); splitRedistribute('${k}')">×</button>`;
         rows.appendChild(d);
         if (!auto && amt !== '') d.dataset.manual = '1';
         if (cat) {
@@ -3399,10 +3607,18 @@
         return transactions.findIndex((x, i) => i !== index && cleanGarbageText(x.account || '') === b && cleanGarbageText(x.transfers || '') === a
             && x.date === t.date && cleanTimeString(x.time || '') === tm && Math.abs((parseFloat(x.amount) || 0) + (parseFloat(t.amount) || 0)) < 0.005);
     }
+    // the other side of a transfer, also when it was booked in another currency (e.g. 20,000 THB out, 863.27 CAD in)
+    function transferOther(index) {
+        const m = transferMirror(index); if (m >= 0) return m;
+        const t = transactions[index]; if (!t || !(t.transfers && String(t.transfers).trim())) return -1;
+        const a = cleanGarbageText(t.account || ''), b = cleanGarbageText(t.transfers || ''), tm = cleanTimeString(t.time || '');
+        return transactions.findIndex((x, i) => i !== index && cleanGarbageText(x.account || '') === b && cleanGarbageText(x.transfers || '') === a && x.date === t.date && cleanTimeString(x.time || '') === tm
+            && x.currency !== t.currency && (x.amount < 0) !== (t.amount < 0) && transferMirror(i) < 0);
+    }
     // rows that belong to the same split (same moment, account, text and direction)
     function splitSiblings(index) {
         const t = transactions[index], sig = x => [x.date, cleanTimeString(x.time || ''), cleanGarbageText(x.account || ''), cleanGarbageText(x.description || ''), cleanGarbageText(x.payee || ''), x.currency, x.amount < 0].join('|');
-        if (t.transfers && String(t.transfers).trim()) { const m = transferMirror(index); return m >= 0 ? [index, m] : [index]; }
+        if (t.transfers && String(t.transfers).trim()) { const m = transferOther(index); return m >= 0 ? [index, m] : [index]; }
         if (t.category === 'Transfer' || isBalanceAdj(t)) return [index];
         const key = sig(t), out = [];
         transactions.forEach((x, i) => { if (!(x.transfers && String(x.transfers).trim()) && x.category !== 'Transfer' && sig(x) === key) out.push(i); });
@@ -3427,7 +3643,21 @@
 
         if (isNaN(rawAmt) || rawAmt <= 0 || !datePart) return alert('Please enter valid amount and datetime');
 
+        let grp = [];   // the rows being replaced, looked up by id (a sync may have moved them since the form was opened)
+        if (editIdx >= 0) {
+            let ids = []; try { ids = JSON.parse(document.getElementById('tx-edit-group').value || '[]'); } catch (e) {}
+            if (!ids.length || ids.some(id => !id)) return alert('This transaction has no sheet ID yet, so editing it would create a duplicate. Update Code.gs, refresh the app, then edit again.');
+            grp = ids.map(txIdx);
+            if (grp.some(i => i < 0)) return goneMsg();
+        }
+        const orig = grp.length ? transactions[grp[0]] : null;
+        const oneSide = type === 'Transfer' && grp.length === 1 && !!String(orig.transfers || '').trim();   // its other side is missing: change this side only
+        const recv = type === 'Transfer' && !oneSide ? recvRead('tx') : null;
+        if (recv && !(recv.amt > 0)) return alert(`ใส่ยอดที่เข้า (${recv.cur}) ด้วย`);
+        if (type !== 'Transfer' && !SPLIT.tx.on && !category && (!orig || orig.category || isReview(orig))) return alert('เลือกหมวดก่อน');
+
         let sign = (type === 'Income') ? 1 : -1;   // Expense and the sending side of a Transfer are negative
+        if (oneSide) sign = orig.amount < 0 ? -1 : 1;
         if (type === 'Transfer' && (!transfers || transfers === account)) return alert('Choose a different account to transfer to');
         let amount = sign * Math.abs(rawAmt);
         let base = { date: datePart, time: timePart ? timePart + ':00' : '00:00:00', account, description, payee, transfers, currency, memo };
@@ -3437,25 +3667,21 @@
             const parts = readSplitParts('tx');
             if (parts.length < 2) return alert('Add at least two categories, or switch back to a single category');
             if (parts.some(x => isNaN(x.amt) || x.amt <= 0)) return alert('Every split needs an amount greater than 0');
+            if (parts.some(x => !x.cat)) return alert('เลือกหมวดให้ครบทุกส่วน');
             const rem = splitRemaining();
             if (Math.abs(rem) >= 0.005) return alert('The split amounts must add up to the total (remaining: ' + rem + ')');
             parts.forEach(x => txObjs.push(Object.assign({}, base, { category: x.cat, amount: sign * Math.round(x.amt * 100) / 100 })));
         } else {
             txObjs.push(Object.assign({}, base, { category, amount }));
-            if (type === 'Transfer') txObjs.push(Object.assign({}, base, { category, account: transfers, transfers: account, amount: Math.abs(rawAmt) }));   // receiving leg
+            if (type === 'Transfer' && !oneSide) txObjs.push(Object.assign({}, base, { category, account: transfers, transfers: account, amount: recv ? recv.amt : Math.abs(rawAmt), currency: recv ? recv.cur : currency }));   // receiving leg
         }
         txObjs.forEach(o => { o.id = genId(); });
 
         if (editIdx >= 0) {
-            let grp = [editIdx];
-            try { const g = JSON.parse(document.getElementById('tx-edit-group').value || '[]'); if (g.length) grp = g; } catch (e) {}
-            if (grp.some(i => transactions[i] && !transactions[i].id)) return alert('This transaction has no sheet ID yet, so editing it would create a duplicate. Update Code.gs, refresh the app, then edit again.');
-            grp.forEach(i => { if (transactions[i] && transactions[i].id) oldIds.push(transactions[i].id); });
-            grp.slice().sort((a, b) => b - a).forEach(i => transactions.splice(i, 1));
-            txObjs.slice().reverse().forEach(o => transactions.unshift(o));
-        } else {
-            txObjs.slice().reverse().forEach(o => transactions.unshift(o));
+            grp.forEach(i => oldIds.push(transactions[i].id));
+            transactions = transactions.filter(x => !oldIds.includes(x.id));
         }
+        txObjs.slice().reverse().forEach(o => transactions.unshift(o));
 
         transactions.sort((a, b) => parseUniversalDate(b).getTime() - parseUniversalDate(a).getTime());
 
@@ -3475,11 +3701,65 @@
         alert(type !== 'Transfer' && txObjs.length > 1 ? `Transaction saved (${txObjs.length} categories)!` : 'Transaction saved successfully!');
     }
 
+    // ---- trash: a deleted transaction can be brought back for 30 days, from any of your devices (it travels with the settings) ----
+    const TRASH_DAYS = 30, TRASH_MAX = 150;
+    function getTrash() { try { const l = JSON.parse(localStorage.getItem('wallet_trash') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+    function keepTrash(list) { return list.filter(e => e && e.n && Array.isArray(e.r) && e.r.length && Date.now() - e.at < TRASH_DAYS * 864e5).sort((a, b) => b.at - a.at).slice(0, TRASH_MAX); }
+    function saveTrash(list) { localStorage.setItem('wallet_trash', JSON.stringify(list)); renderTrash(); }
+    function trashPut(rows) {   // rows deleted together (both sides of a transfer) come back together
+        const e = { n: 'x' + genId(), at: Date.now(), r: rows.map(t => {
+            const d = parseUniversalDate(t), iso = localISO(isNaN(d) ? new Date() : d), o = { date: iso.slice(0, 10), time: iso.slice(11) + ':00', amount: t.amount };
+            ['account', 'category', 'description', 'payee', 'transfers', 'currency', 'memo'].forEach(k => { const v = cleanGarbageText(t[k] || ''); if (v) o[k] = v; });
+            return o;
+        }) };
+        saveTrash(keepTrash([e].concat(getTrash())));
+        const bar = document.getElementById('undo-bar');
+        document.getElementById('undo-text').textContent = `ลบแล้ว ${trashAmt(trashOut(e))} · ${trashName(e)}`;
+        document.getElementById('undo-btn').onclick = () => restoreTrash(e.n);
+        bar.style.display = 'flex'; clearTimeout(trashPut.timer); trashPut.timer = setTimeout(hideUndo, 8000);
+    }
+    function hideUndo() { clearTimeout(trashPut.timer); document.getElementById('undo-bar').style.display = 'none'; }
+    const trashAmt = x => `${x.amount > 0 ? '+' : ''}${(parseFloat(x.amount) || 0).toLocaleString()} ${x.currency || defaultCurrency}`;
+    const trashOut = e => e.r.find(y => y.amount < 0) || e.r[0];   // the sending side of a transfer
+    function trashName(e) {
+        const o = trashOut(e);
+        if (o.transfers) return o.amount < 0 ? `โอน ${o.account} ไป ${o.transfers}` : `โอน ${o.transfers} ไป ${o.account}`;
+        return o.description || o.payee || o.category || o.account || '';
+    }
+    function restoreTrash(n) {
+        const list = getTrash(), e = list.find(x => x.n === n); hideUndo(); if (!e) return;
+        // new ids: the old ones may still be on their way out of the sheet
+        const back = e.r.map(x => Object.assign({ account: '', category: '', description: '', payee: '', transfers: '', currency: defaultCurrency, memo: '' }, x, { id: genId() }));
+        transactions = back.concat(transactions).sort((a, b) => parseUniversalDate(b).getTime() - parseUniversalDate(a).getTime());
+        saveTrash(list.filter(x => x.n !== n));
+        back.forEach(o => queueOp({ op: 'add', tx: o }));
+        afterReview(); if (selectedAccount) openAccountDetail(selectedAccount);
+    }
+    function renderTrash() {
+        const l = keepTrash(getTrash()), box = document.getElementById('trash-list'), p2 = n => String(n).padStart(2, '0');
+        document.getElementById('trash-count').textContent = l.length ? `มี ${l.length} รายการ กู้คืนได้ภายใน 30 วันหลังลบ` : 'ไม่มีรายการ';
+        box.innerHTML = l.length ? l.map(e => {
+            const x = e.r[0], d = new Date(e.at), left = Math.max(1, Math.ceil(TRASH_DAYS - (Date.now() - e.at) / 864e5));
+            return `<div style="display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--border); padding:10px 0;">
+                <div style="flex:1; min-width:0; font-size:13px;">
+                    <div style="font-weight:600; overflow-wrap:anywhere;">${esc(trashName(e))}</div>
+                    <div>${e.r.map(y => `<span style="white-space:nowrap; font-weight:600; color:${y.amount < 0 ? 'var(--danger)' : 'var(--success)'};">${esc(trashAmt(y))}</span>`).join(' · ')}</div>
+                    <div style="font-size:12px; color:var(--text-muted);">${esc([x.date.split('-').reverse().join('/'), x.transfers ? '' : x.account, x.transfers ? '' : x.category].filter(Boolean).join(' · '))}</div>
+                    <div style="font-size:12px; color:var(--text-muted);">ลบเมื่อ ${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())} · เหลือ ${left} วัน</div>
+                </div>
+                <button type="button" class="btn" style="width:auto; padding:9px 14px; font-size:13px;" onclick="restoreTrash(${jsArg(e.n)})">กู้คืน</button>
+            </div>`;
+        }).join('') : '<p style="text-align:center; color:var(--text-muted); font-size:13px; padding:20px 0;">ไม่มีรายการในถังขยะ</p>';
+    }
+    function tidyTrash() { const a = getTrash(), b = keepTrash(a); if (b.length !== a.length) saveTrash(b); else renderTrash(); }   // drop what is older than 30 days
+    function openTrash() { tidyTrash(); document.getElementById('trash-modal').classList.add('active'); }
+    function closeTrash() { document.getElementById('trash-modal').classList.remove('active'); }
+
     // ---- card alerts added by GmailAlerts.gs wait here until you accept or remove them ----
     function reviewTwin(t) {   // the same amount typed by hand (or paid via Schedule) within 3 days
         const day = parseUniversalDate(t).getTime(), c = Math.round(t.amount * 100), sums = {};
         for (const o of transactions) {
-            if (o === t || isReview(o) || o.transfers || !(o.amount < 0) || o.currency !== t.currency || Math.abs(parseUniversalDate(o).getTime() - day) > 3.5 * 864e5 || /^gm/.test(o.id || '') || /^Adjustment/i.test(o.category || '')) continue;
+            if (o === t || isReview(o) || o.transfers || !(o.amount < 0) || o.currency !== t.currency || Math.abs(parseUniversalDate(o).getTime() - day) > 3.5 * 864e5 || /^gm/.test(o.id || '') || /^Scotia alert/i.test(o.memo || '') || /^Adjustment/i.test(o.category || '')) continue;   // an accepted alert is its own purchase, not a double
             const k = [o.date, o.time, o.account].join('|');
             (sums[k] = sums[k] || { o, c: 0 }).c += Math.round(o.amount * 100);
             if (Math.round(o.amount * 100) === c) return o;
@@ -3492,8 +3772,8 @@
         const list = PARTNER ? [] : transactions.filter(t => isReview(t) && t.id);
         if (!list.length) { box.innerHTML = ''; return; }
         const picked = {}; box.querySelectorAll('select[data-id]').forEach(s => { picked[s.dataset.id] = s.value; });   // keep choices when a sync redraws the list
-        const opts = '<option value="">เลือกหมวด…</option>' + catOptionsHtml('Expense'), p2 = n => String(n).padStart(2, '0');
-        box.innerHTML = `<div class="card" style="margin-bottom:12px;"><h3 style="margin:0 0 4px; font-size:14px;">📧 รอตรวจ ${list.length} รายการ</h3><p style="margin:0 0 6px; font-size:12px; color:var(--text-muted);">มาจากอีเมลบัตร Scotia นับในยอดบัตรแล้ว</p>` + list.map(t => {
+        const opts = CAT_NONE + catOptionsHtml('Expense'), p2 = n => String(n).padStart(2, '0');
+        box.innerHTML = `<div class="card" style="margin-bottom:12px;"><h3 style="margin:0 0 4px; font-size:14px;">📧 รอตรวจ ${list.length} รายการ</h3><p style="margin:0 0 6px; font-size:12px; color:var(--text-muted);">มาจากอีเมลบัตร Scotia · นับในยอดบัตรแล้ว แต่ยังไม่นับในงบจนกว่าจะกดรับ</p>` + list.map(t => {
             const d = parseUniversalDate(t), tw = reviewTwin(t), b = 'width:auto; padding:8px 12px; font-size:13px;';
             return `<div style="border-top:1px solid var(--border); padding:10px 0;">
                 <div style="display:flex; justify-content:space-between; gap:8px; font-size:14px;"><b style="overflow-wrap:anywhere;">${esc(t.payee || t.description)}</b><b style="white-space:nowrap;">${Math.abs(t.amount).toFixed(2)} ${esc(t.currency)}</b></div>
@@ -3533,15 +3813,20 @@
         if (split) toggleSplit(true);
     }
     function rejectReview(id) {
-        const i = transactions.findIndex(t => t.id === id); if (i < 0 || !confirm('ไม่เอารายการนี้? จะลบออกจาก Wallet')) return;
-        transactions.splice(i, 1); queueOp({ op: 'del', id }); afterReview();
+        const i = transactions.findIndex(t => t.id === id); if (i < 0 || !confirm('ไม่เอารายการนี้? (กู้คืนจากถังขยะได้ภายใน 30 วัน)')) return;
+        trashPut(transactions.splice(i, 1)); queueOp({ op: 'del', id }); afterReview();
     }
 
-    function deleteTransaction(index) {
-        if (confirm('Delete this transaction?')) {
-            if (!transactions[index].id) return alert('This transaction has no sheet ID yet, so it cannot be deleted from the sheet. Update Code.gs, refresh the app, then delete again.');
-            const gone = transactions.splice(index, 1)[0];
-            queueOp({ op: 'del', id: gone.id });
+    function deleteTransaction(ref) {
+        const index = txIdx(ref); if (index < 0) return goneMsg();
+        const t = transactions[index], other = transferOther(index), both = other >= 0 ? [index, other] : [index];
+        const what = [getDisplayDateTime(t), cleanGarbageText(t.account || ''), cleanGarbageText(t.description || t.category || ''), `${(parseFloat(t.amount) || 0).toLocaleString()} ${cleanGarbageText(t.currency || defaultCurrency)}`].filter(Boolean).join(' · ');
+        if (confirm(`Delete this transaction?\n${what}${other >= 0 ? '\n(รายการโอน: ลบทั้งฝั่งโอนออกและฝั่งรับโอน)' : ''}\nกู้คืนจากถังขยะได้ภายใน 30 วัน`)) {
+            if (both.some(i => !transactions[i].id)) return alert('This transaction has no sheet ID yet, so it cannot be deleted from the sheet. Update Code.gs, refresh the app, then delete again.');
+            const ids = both.map(i => transactions[i].id);
+            trashPut(both.map(i => transactions[i]));
+            transactions = transactions.filter(x => !ids.includes(x.id));
+            ids.forEach(id => queueOp({ op: 'del', id }));
             localStorage.setItem('wallet_offline_transactions', JSON.stringify(transactions));
             renderAccountsList();
             renderBudgets();

@@ -15,6 +15,7 @@ var START = new Date('2026-12-21T00:00:00-07:00');   // older alerts were checke
 var WAIT_MIN = 30;       // give you time to type it yourself first
 var DAYS = 3;
 var REVIEW = '[REVIEW] ';   // index.html looks for this at the start of the memo
+var FROM_ALERT = /Scotia alert/i;   // stays in the memo after you accept the row
 var CARDS = {            // digits that appear in the email (first 4 or last 4) -> Wallet account name
   '5307': 'Momentum master', '3438': 'Momentum master',
   '4537': 'Momentum Visa',   '1491': 'Momentum Visa',
@@ -44,7 +45,8 @@ function parseAlert_(subject, body) {
 }
 
 function guessCategory_(merchant, txs) {
-  var past = txs.filter(function (t) { return t.payee && t.category && String(t.payee).toLowerCase() === merchant.toLowerCase() && String(t.memo).indexOf(REVIEW.trim()) !== 0; });   // same shop as last time (reviewed rows keep the shop name as payee)
+  if (merchant === 'Interac Debit') return '';   // no shop name in these alerts: nothing to guess from
+  var past = txs.filter(function (t) { return t.category && String(t.payee || t.description || '').toLowerCase() === merchant.toLowerCase() && String(t.memo).indexOf(REVIEW.trim()) !== 0; });   // same shop as last time (its name is in the payee or the description)
   var mine = past.filter(function (t) { return !/^exclude/i.test(t.category); });   // a purchase shared with Exclude: suggest your half's category
   if (past.length) return (mine.length ? mine : past).pop().category;
   for (var j = 0; j < CATEGORY.length; j++) if (CATEGORY[j][0].test(merchant)) return CATEGORY[j][1];
@@ -60,7 +62,7 @@ function dayNo_(s) {   // "dd/MM/yyyy" or "yyyy-MM-dd" -> day number
 function expenseGroups_(txs) {
   var g = {}, out = [];
   txs.forEach(function (t) {
-    if (!(t.amount < 0) || t.transfers || /^gm/.test(t.id || '') || /^Adjustment/i.test(t.category || '')) return;
+    if (!(t.amount < 0) || t.transfers || /^gm/.test(t.id || '') || FROM_ALERT.test(t.memo || '') || /^Adjustment/i.test(t.category || '')) return;   // a row that came from an alert (waiting or accepted) explains only that alert
     var o = { ids: [t.id], cents: Math.round(-t.amount * 100), day: dayNo_(t.date), currency: t.currency };
     out.push(o);
     var k = [t.date, t.time, t.account, t.currency].join('|'); (g[k] = g[k] || []).push(o);
